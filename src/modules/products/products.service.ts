@@ -5,8 +5,11 @@ import type {
   CreateProductDto,
   UpdateProductDto,
   ProductQueryDto,
+  CategoryProductsQueryDto,
   ProductResponse,
   ProductListResponse,
+  CategoryProductItem,
+  CategoryProductListResponse,
   SerializedProduct,
 } from './products.types';
 
@@ -583,6 +586,87 @@ export class ProductsService {
 
     this.setInCache(cacheKey, response);
     return response;
+  }
+
+  /**
+   * Lists sponsored products for a category, reading only the 10 required fields.
+   */
+  async getProductsByCategory(
+    query: CategoryProductsQueryDto,
+  ): Promise<CategoryProductListResponse> {
+    const { categoryId, page, count } = query;
+    const skip = (page - 1) * count;
+    const take = count;
+
+    // `territory` is accepted in query validation and ignored here because `public.products`
+    // does not yet have a territory column.
+    // `activeAd` maps to `active_add` in `public.products`; change this field if a dedicated
+    // `is_sponsored` column is added later.
+    const where = {
+      categoryId,
+      activeAd: true,
+    };
+
+    const [total, products] = await Promise.all([
+      this.prisma.product.count({ where }),
+      this.prisma.product.findMany({
+        where,
+        skip,
+        take,
+        orderBy: [{ priorityScore: 'desc' }, { productId: 'asc' }],
+        select: {
+          productId: true,
+          categoryId: true,
+          subcategoryId: true,
+          productCoverImage: true,
+          rating: true,
+          haatzaVerified: true,
+          mrp: true,
+          onSalePrice: true,
+          codPrice: true,
+          upiPaymentDiscount: true,
+        },
+      }),
+    ]);
+
+    const toSafeNumber = (value: unknown): number => {
+      if (value === null || value === undefined || value === '') return 0;
+      const num = Number(value);
+      return Number.isFinite(num) ? num : 0;
+    };
+
+    const data: CategoryProductItem[] = products.map((item) => {
+      const rawCover =
+        typeof item.productCoverImage === 'string' ? item.productCoverImage.trim() : '';
+      // Suppress inline base64 data URIs (`data:...`); map image from `productCoverImage` (`product_cover_image`)
+      const image = rawCover.toLowerCase().startsWith('data:') ? '' : rawCover;
+
+      return {
+        productId: String(item.productId ?? ''),
+        categoryId: String(item.categoryId ?? ''),
+        subcategoryId: String(item.subcategoryId ?? ''),
+        image,
+        rating: toSafeNumber(item.rating),
+        // Maps from `haatzaVerified` (`haatza_verified`)
+        hasVerified: Boolean(item.haatzaVerified),
+        mrp: toSafeNumber(item.mrp),
+        onSalePrice: toSafeNumber(item.onSalePrice),
+        // Maps from `codPrice` (`cod_price`)
+        costOfCashOnDelivery: toSafeNumber(item.codPrice),
+        upiPaymentDiscount: toSafeNumber(item.upiPaymentDiscount),
+      };
+    });
+
+    const totalPages = total === 0 ? 0 : Math.ceil(total / count);
+
+    return {
+      success: true,
+      page,
+      count,
+      total,
+      totalPages,
+      data,
+    };
   }
 
   /**

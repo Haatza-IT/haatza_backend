@@ -3,6 +3,7 @@ import {
   createProductSchema,
   updateProductSchema,
   productQuerySchema,
+  categoryProductsQuerySchema,
   mediaItemSchema,
   promotionalImageItemSchema,
   variantPriceItemSchema,
@@ -14,6 +15,7 @@ export type VariantPriceItem = z.infer<typeof variantPriceItemSchema>;
 export type CreateProductDto = z.infer<typeof createProductSchema>;
 export type UpdateProductDto = z.infer<typeof updateProductSchema>;
 export type ProductQueryDto = z.infer<typeof productQuerySchema>;
+export type CategoryProductsQueryDto = z.infer<typeof categoryProductsQuerySchema>;
 
 /**
  * Publicly safe seller details attached to a product response.
@@ -144,5 +146,27 @@ export interface ProductListResponse {
       hasPreviousPage: boolean;
     };
   };
+}
+
+export interface CategoryProductItem {
+  productId: string;
+  categoryId: string;
+  subcategoryId: string;
+  image: string;
+  rating: number;
+  hasVerified: boolean;
+  mrp: number;
+  onSalePrice: number;
+  costOfCashOnDelivery: number;
+  upiPaymentDiscount: number;
+}
+
+export interface CategoryProductListResponse {
+  success: boolean;
+  page: number;
+  count: number;
+  total: number;
+  totalPages: number;
+  data: CategoryProductItem[];
 }
 

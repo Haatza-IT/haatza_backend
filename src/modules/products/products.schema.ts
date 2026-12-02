@@ -261,3 +261,31 @@ export const productQuerySchema = z.object({
   sortBy: z.enum(['productId', 'price', 'productName', 'priorityScore', 'sales', 'createdAt']).optional().default('productId'),
   sortOrder: z.enum(['asc', 'desc']).optional().default('desc'),
 });
+
+/**
+ * Query parameters for GET /products/category (and GET /api/products/category).
+ */
+export const categoryProductsQuerySchema = z.object({
+  categoryId: z
+    .string({ error: 'categoryId is required' })
+    .trim()
+    .min(1, { message: 'categoryId is required' }),
+  // Accepted for forward compatibility; currently ignored because `public.products` has no territory column.
+  territory: z.string().trim().optional(),
+  page: z
+    .preprocess((val) => {
+      if (val === undefined) return 1;
+      if (typeof val === 'string' && val.trim() === '') return NaN;
+      return val;
+    }, z.coerce.number({ error: 'page must be an integer >= 1' }).int({ message: 'page must be an integer >= 1' }).min(1, { message: 'page must be at least 1' }))
+    .optional()
+    .default(1),
+  count: z
+    .preprocess((val) => {
+      if (val === undefined) return 20;
+      if (typeof val === 'string' && val.trim() === '') return NaN;
+      return val;
+    }, z.coerce.number({ error: 'count must be an integer between 1 and 100' }).int({ message: 'count must be an integer between 1 and 100' }).min(1, { message: 'count must be at least 1' }).max(100, { message: 'count must not exceed 100' }))
+    .optional()
+    .default(20),
+});

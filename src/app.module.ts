@@ -11,6 +11,8 @@ import { ProductsModule } from './modules/products/products.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { MemberAuthModule } from './modules/member-auth/member-auth.module';
 import { HealthModule } from './modules/health/health.module';
+import { NestAreasModule } from './modules/nest-areas/nest-areas.module';
+import { CategoryHeaderModule } from './category-header/category-header.module';
 
 @Module({
   imports: [
@@ -33,6 +35,8 @@ import { HealthModule } from './modules/health/health.module';
     DashboardModule,
     MemberAuthModule,
     HealthModule,
+    NestAreasModule,
+    CategoryHeaderModule,
   ],
   providers: [
     {

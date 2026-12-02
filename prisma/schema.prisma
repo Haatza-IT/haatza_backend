@@ -86,6 +86,12 @@ model Product {
   isHaatzaLite             Boolean   @default(false) @map("is_haatzalite")
   warehouseId              String?   @map("warehouse_id") @db.VarChar(100)
   warehousePincode         String?   @map("warehouse_pincode") @db.VarChar(6)
+  isGlobalMaster           Boolean   @default(false) @map("is_global_master")
+  rating                   Decimal?  @map("rating") @db.Decimal(3, 2)
+  createdBy                String?   @map("created_by") @db.VarChar(50)
+  updatedBy                String?   @map("updated_by") @db.VarChar(50)
+  createdAt                DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   // Relationships
   category                 Category    @relation("CategoryProducts", fields: [categoryId], references: [id])
@@ -247,3 +253,50 @@ model OtpStorage {
   @@index([expiresAt])
   @@map("otp_storage")
 }
+
+model AreaMaster {
+  areaName       String   @id @map("area_name") @db.VarChar(100)
+  city           String?  @map("city") @db.VarChar(100)
+  state          String?  @map("state") @db.VarChar(100)
+  country        String?  @map("country") @db.VarChar(100)
+  pinCode        String?  @map("pin_code") @db.VarChar(10)
+  status         Boolean  @default(true) @map("status")
+  latitude       Decimal? @map("latitude") @db.Decimal(9, 6)
+  longitude      Decimal? @map("longitude") @db.Decimal(9, 6)
+  coverageRadius Decimal? @map("coverage_radius") @db.Decimal(6, 2)
+  expertCount    Int      @default(0) @map("expert_count")
+  searchKey      String?  @map("search_key") @db.VarChar(150)
+  surgeField     Decimal  @default(1.00) @map("surge_field") @db.Decimal(8, 2)
+  workingHours   String?  @map("working_hours") @db.VarChar(50)
+  acceptBooking  Boolean  @default(false) @map("accept_booking")
+  priorityArea   Boolean  @default(false) @map("priority_area")
+  createdBy      String?  @map("created_by") @db.VarChar(50)
+  updatedBy      String?  @map("updated_by") @db.VarChar(50)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, city], map: "idx_area_master_status_city")
+  @@map("area_master")
+}
+
+model NestDuration {
+  duration              Int      @map("duration")
+  areaName              String   @map("area_name") @db.VarChar(100)
+  displayTime           String?  @map("display_time") @db.VarChar(50)
+  sequence              Int?     @map("sequence")
+  price                 Decimal  @default(0) @map("price") @db.Decimal(10, 2)
+  status                Boolean  @default(true) @map("status")
+  badge                 String?  @map("badge") @db.VarChar(50)
+  firstTimeUserPrice    Decimal? @map("first_time_user_price") @db.Decimal(10, 2)
+  secondTimeUserPrice   Decimal? @map("second_time_user_price") @db.Decimal(10, 2)
+  regularUserPrice      Decimal? @map("regular_user_price") @db.Decimal(10, 2)
+  createdBy             String?  @map("created_by") @db.VarChar(50)
+  updatedBy             String?  @map("updated_by") @db.VarChar(50)
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([duration, areaName], map: "nest_duration_pkey")
+  @@index([areaName], map: "idx_nest_duration_area_name")
+  @@map("nest_duration")
+}
+

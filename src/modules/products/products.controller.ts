@@ -21,13 +21,16 @@ import {
   createProductSchema,
   updateProductSchema,
   productQuerySchema,
+  categoryProductsQuerySchema,
 } from './products.schema';
 import type {
   CreateProductDto,
   UpdateProductDto,
   ProductQueryDto,
+  CategoryProductsQueryDto,
   ProductResponse,
   ProductListResponse,
+  CategoryProductListResponse,
 } from './products.types';
 
 @Controller(['api/products', 'products'])
@@ -57,6 +60,18 @@ export class ProductsController {
     @Query(new ZodValidationPipe(productQuerySchema)) query: ProductQueryDto,
   ): Promise<ProductListResponse> {
     return this.productsService.listProducts(query);
+  }
+
+  /**
+   * Lists sponsored products for a category with minimal card fields and pagination.
+   * Placed before @Get(':id') so '/products/category' is not matched as an ':id' param.
+   */
+  @Get('category')
+  async getProductsByCategory(
+    @Query(new ZodValidationPipe(categoryProductsQuerySchema))
+    query: CategoryProductsQueryDto,
+  ): Promise<CategoryProductListResponse> {
+    return this.productsService.getProductsByCategory(query);
   }
 
   /**
