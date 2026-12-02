@@ -6,8 +6,8 @@ import { CategoryHeaderQuery } from './category-header.schema';
 // Move to .env / config later. Do not hard-code in real production.
 const AVG_SPEED_KMPH = 20;
 const PREP_BUFFER_MIN = 5;
-// Only categories meant for the mobile app are returned (web placement may be added later)
-const PLACEMENT = 'mobile app';
+// Used when the request does not send a placement
+const DEFAULT_PLACEMENT = 'mobile app';
 
 const MSG = {
   HAATZA: 'Available',
@@ -99,11 +99,15 @@ export class CategoryHeaderService {
   ) {}
 
   async getCategoryHeader(q: CategoryHeaderQuery): Promise<CategoryHeaderResponse> {
-    return q.module === 'haatza' ? this.getHaatza(q) : this.getLite(q);
+    const placement = q.placement && q.placement !== '' ? q.placement : DEFAULT_PLACEMENT;
+    return q.module === 'haatza' ? this.getHaatza(q, placement) : this.getLite(q, placement);
   }
 
   // ---------------- HAATZA ----------------
-  private async getHaatza(q: CategoryHeaderQuery): Promise<CategoryHeaderResponse> {
+  private async getHaatza(
+    q: CategoryHeaderQuery,
+    placement: string,
+  ): Promise<CategoryHeaderResponse> {
     // territory is required for haatza (validated in schema).
     // Rows store territory = 'all'. Accept 'all' plus the given state code.
     const territory = q.territory as string;
@@ -116,7 +120,7 @@ export class CategoryHeaderService {
         FROM app_bar_categories
         WHERE UPPER(module) = 'HAATZA'
           AND (LOWER(territory) = LOWER(${territory}) OR LOWER(territory) = 'all')
-          AND LOWER(TRIM(placement)) = LOWER(${PLACEMENT})
+          AND LOWER(TRIM(placement)) = LOWER(${placement})
           AND (effective_from IS NULL OR effective_from <= NOW())
           AND (effective_to   IS NULL OR effective_to   >= NOW())
         ORDER BY sequence ASC
@@ -151,7 +155,10 @@ export class CategoryHeaderService {
   }
 
   // ---------------- LITE ----------------
-  private async getLite(q: CategoryHeaderQuery): Promise<CategoryHeaderResponse> {
+  private async getLite(
+    q: CategoryHeaderQuery,
+    placement: string,
+  ): Promise<CategoryHeaderResponse> {
     const lat = q.latitude as number;
     const lng = q.longitude as number;
     const email = q.userEmail as string;
@@ -184,7 +191,7 @@ export class CategoryHeaderService {
 
     // Step 4: independent queries run in PARALLEL
     const [categories, secondary, address] = await Promise.all([
-      this.findLiteCategories(primary.darkhouse_id),
+      this.findLiteCategories(primary.darkhouse_id, placement),
       this.findNearestDarkhouse(lat, lng, primary.darkhouse_id),
       this.findNearestAddress(email, lat, lng),
     ]);
@@ -247,7 +254,7 @@ export class CategoryHeaderService {
     return rows[0] ?? null;
   }
 
-  private findLiteCategories(darkhouseId: string) {
+  private findLiteCategories(darkhouseId: string, placement: string) {
     return this.prisma.$queryRaw<CategoryRow[]>(Prisma.sql`
       SELECT category_id::text AS category_id, category_name, category_image,
              app_bar_image, app_bar_primary_colour, app_bar_secondary_colour,
@@ -255,7 +262,7 @@ export class CategoryHeaderService {
       FROM app_bar_categories
       WHERE UPPER(module) = 'LITE'
         AND darkhouse_id = ${darkhouseId}
-        AND LOWER(TRIM(placement)) = LOWER(${PLACEMENT})
+        AND LOWER(TRIM(placement)) = LOWER(${placement})
         AND (effective_from IS NULL OR effective_from <= NOW())
         AND (effective_to   IS NULL OR effective_to   >= NOW())
       ORDER BY sequence ASC

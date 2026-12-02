@@ -38,6 +38,11 @@ export const categoryHeaderQuerySchema = z
         .optional(),
     ),
     userEmail: z.string().trim().optional(),
+    placement: z
+      .string()
+      .trim()
+      .transform((s) => s.replace(/^["']+|["']+$/g, '').trim())
+      .optional(),
   })
   .superRefine((v, ctx) => {
     if (v.module === 'haatza') {
