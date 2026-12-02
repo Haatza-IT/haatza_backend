@@ -128,25 +128,11 @@ export class CategoryHeaderService {
       q.userEmail ? this.findRecentAddress(q.userEmail) : Promise.resolve(null),
     ]);
 
-    // Haatza has no primary darkhouse. Distance = user address -> nearest active darkhouse (meters).
-    let distance = 0;
-    if (address && address.latitude != null && address.longitude != null) {
-      const nearest = await this.findNearestDarkhouse(address.latitude, address.longitude);
-      if (nearest && nearest.latitude != null && nearest.longitude != null) {
-        distance = this.haversineMeters(
-          address.latitude,
-          address.longitude,
-          nearest.latitude,
-          nearest.longitude,
-        );
-      }
-    }
-
     return this.build({
       status: true,
       message: MSG.HAATZA,
       nearestAddress: this.mapAddress(address, ''),
-      distance,
+      distance: 0,
       surgeFee: false, // Haatza never has surge
       surgeFreeDeliveryLimit: '',
       deliveryTime: '',
