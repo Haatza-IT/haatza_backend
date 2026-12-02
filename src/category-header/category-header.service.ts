@@ -6,6 +6,8 @@ import { CategoryHeaderQuery } from './category-header.schema';
 // Move to .env / config later. Do not hard-code in real production.
 const AVG_SPEED_KMPH = 20;
 const PREP_BUFFER_MIN = 5;
+// Only categories meant for the mobile app are returned (web placement may be added later)
+const PLACEMENT = 'mobile app';
 
 const MSG = {
   HAATZA: 'Available',
@@ -114,6 +116,7 @@ export class CategoryHeaderService {
         FROM app_bar_categories
         WHERE UPPER(module) = 'HAATZA'
           AND (LOWER(territory) = LOWER(${territory}) OR LOWER(territory) = 'all')
+          AND LOWER(TRIM(placement)) = LOWER(${PLACEMENT})
           AND (effective_from IS NULL OR effective_from <= NOW())
           AND (effective_to   IS NULL OR effective_to   >= NOW())
         ORDER BY sequence ASC
@@ -252,6 +255,7 @@ export class CategoryHeaderService {
       FROM app_bar_categories
       WHERE UPPER(module) = 'LITE'
         AND darkhouse_id = ${darkhouseId}
+        AND LOWER(TRIM(placement)) = LOWER(${PLACEMENT})
         AND (effective_from IS NULL OR effective_from <= NOW())
         AND (effective_to   IS NULL OR effective_to   >= NOW())
       ORDER BY sequence ASC
