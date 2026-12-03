@@ -1,9 +1,8 @@
 import { z } from 'zod';
 import { BadRequestException } from '@nestjs/common';
 import {
-  ALLOWED_PLACEMENTS,
-  isAllowedPlacement,
-  type AllowedPlacement,
+  DEFAULT_PLACEMENT,
+  normalizePlacement,
   INDIAN_STATE_CODES,
   isIndianStateCode,
   type IndianStateCode,
@@ -81,7 +80,7 @@ export const createDashboardSchema = z
     widget_id: z.string().trim().min(1, 'widget_id is required').optional(),
     widget_name: z.string().trim().min(1, 'widget_name is required').optional(),
     widget_redirect_to: z.string().trim().optional().nullable(),
-    placement: z.enum(ALLOWED_PLACEMENTS).optional().nullable(),
+    placement: z.string().trim().optional().nullable(),
     sequence: sequenceInputSchema,
     territory: z.string().trim().optional().nullable(),
     items: itemsInputSchema,
@@ -101,7 +100,7 @@ export const createDashboardSchema = z
     Widget_id: z.string().trim().optional(),
     Widget_name: z.string().trim().optional(),
     Redirected_to: z.string().trim().optional().nullable(),
-    Placement: z.enum(ALLOWED_PLACEMENTS).optional().nullable(),
+    Placement: z.string().trim().optional().nullable(),
     Sequence: sequenceInputSchema,
     Territory: z.string().trim().optional().nullable(),
     Items: itemsInputSchema.optional(),
@@ -132,7 +131,7 @@ export const createDashboardSchema = z
       widget_id: finalWidgetId ? finalWidgetId.trim() : '',
       widget_name: finalWidgetName ? finalWidgetName.trim() : '',
       widget_redirect_to: (data.widget_redirect_to ?? data.Redirected_to)?.trim() || '',
-      placement: (data.placement ?? data.Placement)?.trim() || ALLOWED_PLACEMENTS[0],
+      placement: normalizePlacement(data.placement ?? data.Placement) || DEFAULT_PLACEMENT,
       sequence:
         data.sequence !== undefined && data.sequence !== null
           ? Number(data.sequence)
@@ -165,7 +164,7 @@ export const updateDashboardSchema = z
     widget_id: z.string().trim().optional(),
     widget_name: z.string().trim().min(1, 'widget_name cannot be empty').optional(),
     widget_redirect_to: z.string().trim().optional().nullable(),
-    placement: z.enum(ALLOWED_PLACEMENTS).optional().nullable(),
+    placement: z.string().trim().optional().nullable(),
     sequence: sequenceInputSchema,
     territory: z.string().trim().optional().nullable(),
     items: z.array(z.any()).optional(),
@@ -185,33 +184,36 @@ export const updateDashboardSchema = z
     Widget_id: z.string().trim().optional(),
     Widget_name: z.string().trim().optional(),
     Redirected_to: z.string().trim().optional().nullable(),
-    Placement: z.enum(ALLOWED_PLACEMENTS).optional().nullable(),
+    Placement: z.string().trim().optional().nullable(),
     Sequence: sequenceInputSchema,
     Territory: z.string().trim().optional().nullable(),
     Items: z.array(z.any()).optional(),
     Product_Id: z.string().trim().optional().nullable(),
     Category_Id: z.string().trim().optional().nullable(),
   })
-  .transform((data) => ({
-    widget_id: data.widget_id ?? data.Widget_id,
-    widget_name: data.widget_name ?? data.Widget_name,
-    widget_redirect_to: data.widget_redirect_to ?? data.Redirected_to,
-    placement: data.placement ?? data.Placement,
-    sequence: data.sequence ?? data.Sequence,
-    territory: data.territory ?? data.Territory,
-    items: data.items ?? data.Items,
-    product_id: data.product_id ?? data.Product_Id,
-    category_id: data.category_id ?? data.Category_Id,
-    warehouse_id: data.warehouse_id,
-    redirect_category_id: data.redirect_category_id,
-    redirect_product_id: data.redirect_product_id,
-    effective_from: data.effective_from,
-    effective_to: data.effective_to,
-    status: data.status,
-    module: data.module,
-    created_by: data.created_by,
-    updated_by: data.updated_by,
-  }));
+  .transform((data) => {
+    const rawPlc = data.placement ?? data.Placement;
+    return {
+      widget_id: data.widget_id ?? data.Widget_id,
+      widget_name: data.widget_name ?? data.Widget_name,
+      widget_redirect_to: data.widget_redirect_to ?? data.Redirected_to,
+      placement: rawPlc !== undefined && rawPlc !== null ? normalizePlacement(rawPlc) : rawPlc,
+      sequence: data.sequence ?? data.Sequence,
+      territory: data.territory ?? data.Territory,
+      items: data.items ?? data.Items,
+      product_id: data.product_id ?? data.Product_Id,
+      category_id: data.category_id ?? data.Category_Id,
+      warehouse_id: data.warehouse_id,
+      redirect_category_id: data.redirect_category_id,
+      redirect_product_id: data.redirect_product_id,
+      effective_from: data.effective_from,
+      effective_to: data.effective_to,
+      status: data.status,
+      module: data.module,
+      created_by: data.created_by,
+      updated_by: data.updated_by,
+    };
+  });
 
 export type UpdateDashboardInput = z.infer<typeof updateDashboardSchema>;
 
@@ -350,19 +352,12 @@ export const customerDashboardQuerySchema = z
     }
 
     // 2. placement check (mandatory for BOTH HAATZA and LITE)
-    const rawPlc = data.placement;
-    const plc = (rawPlc || '').trim();
+    const plc = normalizePlacement(data.placement);
     if (!plc) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['placement'],
-        message: `placement is required. Allowed values: ${ALLOWED_PLACEMENTS.map((p) => `'${p}'`).join(', ')}`,
-      });
-    } else if (!isAllowedPlacement(plc)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['placement'],
-        message: `placement must be either 'DESKTOP' or 'MOBILE'. Received: '${rawPlc}'`,
+        message: 'placement is required and must not be empty',
       });
     }
 
@@ -448,7 +443,7 @@ export const customerDashboardQuerySchema = z
       module: mod as 'HAATZA' | 'LITE',
       categoryId: (data.categoryId || data.category_id || '').trim(),
       territory: mod === 'HAATZA' || data.raw ? (data.territory ? String(data.territory).trim() : undefined) : undefined,
-      placement: (data.placement || '').trim() as AllowedPlacement,
+      placement: normalizePlacement(data.placement),
       warehouseId: (data.warehouseId || data.warehouse_id || '').trim(),
       raw: Boolean(data.raw),
       limit: limitNum,

@@ -9,7 +9,7 @@ import {
 import { PrismaService } from '../../database/prisma.service';
 import { DashboardCacheService } from './dashboard-cache.service';
 import { formatDashboardResponse } from './dashboard-formatter.util';
-import { ALLOWED_PLACEMENTS, isAllowedPlacement, isIndianStateCode } from './dashboard.config';
+import { DEFAULT_PLACEMENT, normalizePlacement, isIndianStateCode } from './dashboard.config';
 import { validatePaginationParams } from './dashboard.schema';
 import { sanitizeNulls } from '../../common/utils/null-sanitizer.util';
 import type {
@@ -50,7 +50,7 @@ export class DashboardService {
       widget_id: String(record.widgetId ?? record.widget_id ?? ''),
       widget_name: String(record.widgetName ?? record.widget_name ?? ''),
       widget_redirect_to: String(record.widgetRedirectTo ?? record.widget_redirect_to ?? ''),
-      placement: String(record.placement ?? ALLOWED_PLACEMENTS[0]),
+      placement: String(record.placement ?? DEFAULT_PLACEMENT),
       sequence: record.sequence !== null && record.sequence !== undefined ? Number(record.sequence) : 0,
       territory: String(record.territory ?? '56'),
       items: sanitizedItems,
@@ -103,11 +103,9 @@ export class DashboardService {
       }
     }
 
-    const placement = (query.placement || '').trim();
-    if (!placement || !isAllowedPlacement(placement)) {
-      throw new BadRequestException(
-        `placement is required and must be either 'DESKTOP' or 'MOBILE'. Received: '${query.placement}'`,
-      );
+    const placement = normalizePlacement(query.placement);
+    if (!placement) {
+      throw new BadRequestException('placement is required and must not be empty');
     }
 
     const warehouseId = (query.warehouseId || (query as any).warehouse_id || '').trim();
@@ -149,7 +147,7 @@ export class DashboardService {
       // Build database query filter:
       // 1. category_id equals requested categoryId
       // 2. module equals requested module
-      // 3. placement equals requested placement (DESKTOP or MOBILE)
+      // 3. placement matches requested placement case-insensitively
       // 4. HAATZA only: territory in [territory, 'ALL']
       // 5. LITE only: warehouse_id equals requested warehouseId
       // 6. status = true
@@ -157,7 +155,7 @@ export class DashboardService {
       const where: any = {
         module: { equals: rawModule, mode: 'insensitive' },
         categoryId: { equals: categoryId },
-        placement: { equals: placement },
+        placement: { equals: placement, mode: 'insensitive' },
         status: true,
         effectiveFrom: { lte: endOfTodayIst },
         effectiveTo: { gte: startOfTodayIst },
@@ -238,7 +236,7 @@ export class DashboardService {
         widgetId,
         widgetName: (dto.widget_name || (dto as any).Widget_name || '').trim(),
         widgetRedirectTo: (dto.widget_redirect_to ?? (dto as any).Redirected_to)?.trim() || '',
-        placement: (dto.placement ?? (dto as any).Placement)?.trim() || ALLOWED_PLACEMENTS[0],
+        placement: normalizePlacement(dto.placement ?? (dto as any).Placement) || DEFAULT_PLACEMENT,
         sequence: dto.sequence !== undefined && dto.sequence !== null ? Number(dto.sequence) : 0,
         territory: (dto.territory ?? (dto as any).Territory)?.trim() || '56',
         items: processedItems,
@@ -291,8 +289,9 @@ export class DashboardService {
     if (query.sequence !== undefined && query.sequence !== null) {
       where.sequence = { equals: Number(query.sequence) };
     }
-    if (query.placement) {
-      where.placement = { equals: query.placement.trim() };
+    const rawPlc = normalizePlacement(query.placement);
+    if (rawPlc) {
+      where.placement = { equals: rawPlc, mode: 'insensitive' };
     }
     if (query.status !== undefined) {
       where.status = { equals: Boolean(query.status) };
@@ -369,7 +368,7 @@ export class DashboardService {
       updateData.widgetRedirectTo = (dto.widget_redirect_to ?? (dto as any).Redirected_to)?.trim() || '';
     }
     if (dto.placement !== undefined || (dto as any).Placement !== undefined) {
-      updateData.placement = (dto.placement ?? (dto as any).Placement)?.trim() || existing.placement;
+      updateData.placement = normalizePlacement(dto.placement ?? (dto as any).Placement) || existing.placement;
     }
     if (dto.sequence !== undefined || (dto as any).Sequence !== undefined) {
       const seqVal = dto.sequence ?? (dto as any).Sequence;

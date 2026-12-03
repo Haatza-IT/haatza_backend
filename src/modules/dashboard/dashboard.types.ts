@@ -3,10 +3,6 @@
  * Supports the unified Dashboard API with JSONB items and zero null values.
  */
 
-import { ALLOWED_PLACEMENTS, type AllowedPlacement } from './dashboard.config';
-
-export { ALLOWED_PLACEMENTS, AllowedPlacement };
-
 export interface BannerItem {
   banner_image: string;
   title: string;
@@ -67,7 +63,7 @@ export interface DashboardQueryDto {
   module: string;
   categoryId: string;
   territory?: string;
-  placement: AllowedPlacement;
+  placement: string;
   warehouseId?: string;
   raw?: boolean;
   page?: number;

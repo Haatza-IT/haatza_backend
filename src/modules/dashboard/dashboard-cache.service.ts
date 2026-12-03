@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { CACHE_DEFAULTS, ALLOWED_PLACEMENTS, type AllowedPlacement } from './dashboard.config';
+import { CACHE_DEFAULTS } from './dashboard.config';
 
 interface CacheEntry<T> {
   data: T;
@@ -129,16 +129,15 @@ export class DashboardCacheService {
   }
 
   /**
-   * Invalidates all cache keys for a given module and category across all allowed placements.
+   * Invalidates all cache keys for a given module and category across all placements.
    */
   public invalidateCategory(module: string, categoryId: string): void {
     const mod = module.toUpperCase().trim();
     const cat = categoryId.trim();
     for (const key of Array.from(this.cache.keys())) {
-      for (const plc of ALLOWED_PLACEMENTS) {
-        if (key.startsWith(`dashboard:${mod}:${plc}:${cat}:`)) {
-          this.cache.delete(key);
-        }
+      const parts = key.split(':');
+      if (parts[0] === 'dashboard' && parts[1] === mod && parts[3] === cat) {
+        this.cache.delete(key);
       }
     }
   }

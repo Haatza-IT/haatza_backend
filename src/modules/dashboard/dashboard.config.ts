@@ -98,13 +98,19 @@ export function isLiteWarehouseId(val: unknown): val is LiteWarehouseId {
 }
 
 /**
- * Shared layout placement constants across customer APIs, validation, caching, and admin management.
+ * Default placement and placement normalizer across customer APIs, validation, caching, and admin management.
+ * Backward compatibility: 'MOBILE' (any case) maps to 'mobile_app'.
  */
-export const ALLOWED_PLACEMENTS = ['DESKTOP', 'MOBILE'] as const;
-export type AllowedPlacement = (typeof ALLOWED_PLACEMENTS)[number];
+export const DEFAULT_PLACEMENT = 'DESKTOP';
 
-export function isAllowedPlacement(val: unknown): val is AllowedPlacement {
-  return typeof val === 'string' && (ALLOWED_PLACEMENTS as readonly string[]).includes(val);
+export function normalizePlacement(val: unknown): string {
+  if (typeof val !== 'string') return '';
+  const cleaned = val.trim().replace(/^["']+|["']+$/g, '').trim();
+  if (!cleaned) return '';
+  if (cleaned.toUpperCase() === 'MOBILE') {
+    return 'mobile_app';
+  }
+  return cleaned;
 }
 
 export interface CategoryDefinition {
