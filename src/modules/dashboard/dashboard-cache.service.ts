@@ -24,14 +24,14 @@ export class DashboardCacheService {
   /**
    * Builds the standardized cache key
    * - HAATZA: dashboard:HAATZA:<placement>:<categoryId>:<territory>[:p<page>:l<limit>]
-   * - LITE:   dashboard:LITE:<placement>:<categoryId>:<warehouseId>[:p<page>:l<limit>]
+   * - LITE:   dashboard:LITE:<placement>:<categoryId>:<darkhouseId>[:p<page>:l<limit>]
    */
   public buildKey(
     module: string,
     placement: string,
     categoryId: string,
     territory?: string,
-    warehouseId?: string,
+    darkhouseId?: string,
     page?: number,
     limit?: number,
   ): string {
@@ -44,8 +44,8 @@ export class DashboardCacheService {
       ? `:p${page && page >= 1 ? page : 1}:l${limit && limit >= 1 ? limit : 20}`
       : '';
     if (mod === 'LITE') {
-      const wh = (warehouseId || '').trim();
-      return `dashboard:LITE:${plc}:${cat}:${wh}${paginationSuffix}`;
+      const dh = (darkhouseId || '').trim();
+      return `dashboard:LITE:${plc}:${cat}:${dh}${paginationSuffix}`;
     }
     const ter = (territory || '').trim();
     return `dashboard:HAATZA:${plc}:${cat}:${ter}${paginationSuffix}`;

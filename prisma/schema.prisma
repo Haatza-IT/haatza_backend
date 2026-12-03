@@ -215,7 +215,7 @@ model Dashboard {
   items              Json      @default("[]") @map("items")
   productId          String    @default("") @map("product_id")
   categoryId         String    @default("") @map("category_id")
-  warehouseId        String    @default("") @map("warehouse_id")
+  darkhouseId        String    @default("") @map("darkhouse_id")
   redirectCategoryId String    @default("") @map("redirect_category_id")
   redirectProductId  String    @default("") @map("redirect_product_id")
   effectiveFrom      DateTime  @default(now()) @map("effective_from") @db.Timestamptz(6)
@@ -230,7 +230,7 @@ model Dashboard {
   @@index([placement, sequence])
   @@index([module, status, sequence, createdAt], map: "dashboard_module_status_seq_idx")
   @@index([territory])
-  @@index([warehouseId])
+  @@index([darkhouseId])
   @@index([effectiveFrom, effectiveTo])
   @@map("dashboard")
 }

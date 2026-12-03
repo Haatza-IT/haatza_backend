@@ -64,6 +64,7 @@ export interface DashboardQueryDto {
   categoryId: string;
   territory?: string;
   placement: string;
+  darkhouseId?: string;
   warehouseId?: string;
   raw?: boolean;
   page?: number;
@@ -105,6 +106,7 @@ export interface CreateDashboardDto {
   items?: any[];
   product_id?: string | null;
   category_id?: string | null;
+  darkhouse_id?: string | null;
   warehouse_id?: string | null;
   redirect_category_id?: string | null;
   redirect_product_id?: string | null;
@@ -126,6 +128,7 @@ export interface UpdateDashboardDto {
   items?: any[];
   product_id?: string | null;
   category_id?: string | null;
+  darkhouse_id?: string | null;
   warehouse_id?: string | null;
   redirect_category_id?: string | null;
   redirect_product_id?: string | null;

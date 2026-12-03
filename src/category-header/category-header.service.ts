@@ -7,7 +7,7 @@ import { CategoryHeaderQuery } from './category-header.schema';
 const AVG_SPEED_KMPH = 20;
 const PREP_BUFFER_MIN = 5;
 // Used when the request does not send a placement
-const DEFAULT_PLACEMENT = 'mobile app';
+const DEFAULT_PLACEMENT = 'mobile_app';
 
 const MSG = {
   HAATZA: 'Available',
@@ -99,7 +99,11 @@ export class CategoryHeaderService {
   ) {}
 
   async getCategoryHeader(q: CategoryHeaderQuery): Promise<CategoryHeaderResponse> {
-    const placement = q.placement && q.placement !== '' ? q.placement : DEFAULT_PLACEMENT;
+    let placement = q.placement && q.placement !== '' ? q.placement : DEFAULT_PLACEMENT;
+    const lowerPlc = placement.trim().toLowerCase();
+    if (lowerPlc === 'mobile app' || lowerPlc === 'mobile') {
+      placement = 'mobile_app';
+    }
     return q.module === 'haatza' ? this.getHaatza(q, placement) : this.getLite(q, placement);
   }
 

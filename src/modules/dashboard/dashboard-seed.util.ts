@@ -32,7 +32,7 @@ export interface DashboardSeedRow {
   items: any[];
   product_id: string;
   category_id: string;
-  warehouse_id: string;
+  darkhouse_id: string;
   redirect_category_id: string;
   redirect_product_id: string;
   effective_from: string;
@@ -81,7 +81,7 @@ export function generate628DashboardRows(): DashboardSeedRow[] {
         items,
         product_id: '',
         category_id: cat.categoryId,
-        warehouse_id: '',
+        darkhouse_id: '',
         redirect_category_id: '',
         redirect_product_id: '',
         effective_from: HAATZA_EFFECTIVE_FROM,
@@ -119,7 +119,7 @@ export function generate628DashboardRows(): DashboardSeedRow[] {
           items: t.items,
           product_id: '',
           category_id: t.categoryId,
-          warehouse_id: warehouse,
+          darkhouse_id: warehouse,
           redirect_category_id: '',
           redirect_product_id: '',
           effective_from: LITE_EFFECTIVE_FROM,

@@ -56,7 +56,13 @@ export class DashboardService {
       items: sanitizedItems,
       product_id: String(record.productId ?? record.product_id ?? ''),
       category_id: String(record.categoryId ?? record.category_id ?? ''),
-      warehouse_id: String(record.warehouseId ?? record.warehouse_id ?? ''),
+      warehouse_id: String(
+        record.darkhouseId ??
+          record.darkhouse_id ??
+          record.warehouseId ??
+          record.warehouse_id ??
+          '',
+      ),
       redirect_category_id: String(record.redirectCategoryId ?? record.redirect_category_id ?? ''),
       redirect_product_id: String(record.redirectProductId ?? record.redirect_product_id ?? ''),
       effective_from: effectiveFromIso,
@@ -108,8 +114,14 @@ export class DashboardService {
       throw new BadRequestException('placement is required and must not be empty');
     }
 
-    const warehouseId = (query.warehouseId || (query as any).warehouse_id || '').trim();
-    if (rawModule === 'LITE' && !warehouseId) {
+    const darkhouseId = (
+      query.darkhouseId ||
+      (query as any).darkhouse_id ||
+      query.warehouseId ||
+      (query as any).warehouse_id ||
+      ''
+    ).trim();
+    if (rawModule === 'LITE' && !darkhouseId) {
       throw new BadRequestException('warehouseId is required for LITE module');
     }
 
@@ -122,7 +134,7 @@ export class DashboardService {
       placement,
       categoryId,
       rawModule === 'HAATZA' ? territory : undefined,
-      warehouseId,
+      darkhouseId,
       pagination.page,
       pagination.limit,
     );
@@ -149,7 +161,7 @@ export class DashboardService {
       // 2. module equals requested module
       // 3. placement matches requested placement case-insensitively
       // 4. HAATZA only: territory in [territory, 'ALL']
-      // 5. LITE only: warehouse_id equals requested warehouseId
+      // 5. LITE only: darkhouse_id equals requested darkhouseId
       // 6. status = true
       // 7. Today (IST) is between effective_from and effective_to. The last day counts fully.
       const where: any = {
@@ -164,7 +176,7 @@ export class DashboardService {
       if (rawModule === 'HAATZA') {
         where.territory = { in: [territory, 'ALL'] };
       } else if (rawModule === 'LITE') {
-        where.warehouseId = { equals: warehouseId };
+        where.darkhouseId = { equals: darkhouseId };
       }
 
       const records = await this.prisma.dashboard.findMany({
@@ -187,7 +199,7 @@ export class DashboardService {
           // Two rows with the same logical widget (sequence) must never both be returned:
           // if duplicate sequences occur, keep the lowest widget_id and report/log it
           this.logger.warn(
-            `Duplicate sequence ${record.sequence} detected in LITE module for category ${categoryId}, warehouse ${warehouseId}. Keeping lowest widget_id '${existing.widgetId < record.widgetId ? existing.widgetId : record.widgetId}'`,
+            `Duplicate sequence ${record.sequence} detected in LITE module for category ${categoryId}, darkhouse ${darkhouseId}. Keeping lowest widget_id '${existing.widgetId < record.widgetId ? existing.widgetId : record.widgetId}'`,
           );
           if (record.widgetId.localeCompare(existing.widgetId) < 0) {
             selectedMap.set(record.sequence, record);
@@ -205,7 +217,7 @@ export class DashboardService {
         categoryId,
         rawModule === 'HAATZA' ? territory : undefined,
         deduplicatedRecords,
-        warehouseId,
+        darkhouseId,
         pagination.page,
         pagination.limit,
       );
@@ -242,7 +254,7 @@ export class DashboardService {
         items: processedItems,
         productId: (dto.product_id ?? (dto as any).Product_Id)?.trim() || '',
         categoryId: rawCategoryId,
-        warehouseId: dto.warehouse_id?.trim() || '',
+        darkhouseId: (dto.darkhouse_id ?? dto.warehouse_id)?.trim() || '',
         redirectCategoryId: dto.redirect_category_id?.trim() || '',
         redirectProductId: dto.redirect_product_id?.trim() || '',
         effectiveFrom: dto.effective_from ? new Date(dto.effective_from) : new Date(),
@@ -278,9 +290,10 @@ export class DashboardService {
     if (query.territory) {
       where.territory = { equals: query.territory, mode: 'insensitive' };
     }
-    const warehouseFilter = query.warehouseId || query.warehouse_id;
-    if (warehouseFilter) {
-      where.warehouseId = { equals: warehouseFilter, mode: 'insensitive' };
+    const darkhouseFilter =
+      query.darkhouseId || query.darkhouse_id || query.warehouseId || query.warehouse_id;
+    if (darkhouseFilter) {
+      where.darkhouseId = { equals: darkhouseFilter, mode: 'insensitive' };
     }
     const categoryFilter = query.categoryId || query.category_id;
     if (categoryFilter) {
@@ -386,8 +399,9 @@ export class DashboardService {
     if (dto.category_id !== undefined || (dto as any).Category_Id !== undefined) {
       updateData.categoryId = (dto.category_id ?? (dto as any).Category_Id)?.trim() || '';
     }
-    if (dto.warehouse_id !== undefined) {
-      updateData.warehouseId = dto.warehouse_id?.trim() || '';
+    const rawDarkhouse = dto.darkhouse_id !== undefined ? dto.darkhouse_id : dto.warehouse_id;
+    if (rawDarkhouse !== undefined) {
+      updateData.darkhouseId = rawDarkhouse?.trim() || '';
     }
     if (dto.redirect_category_id !== undefined) {
       updateData.redirectCategoryId = dto.redirect_category_id?.trim() || '';
@@ -465,12 +479,12 @@ export class DashboardService {
         await this.prisma.$executeRaw`
           INSERT INTO dashboard (
             widget_id, widget_name, widget_redirect_to, placement, sequence,
-            territory, items, product_id, category_id, warehouse_id,
+            territory, items, product_id, category_id, darkhouse_id,
             redirect_category_id, redirect_product_id, effective_from, effective_to,
             status, module, created_by, updated_by
           ) VALUES (
             ${r.widget_id}, ${r.widget_name}, ${r.widget_redirect_to}, ${r.placement}, ${r.sequence},
-            ${r.territory}, ${JSON.stringify(r.items)}::jsonb, ${r.product_id}, ${r.category_id}, ${r.warehouse_id},
+            ${r.territory}, ${JSON.stringify(r.items)}::jsonb, ${r.product_id}, ${r.category_id}, ${r.darkhouse_id},
             ${r.redirect_category_id}, ${r.redirect_product_id}, ${new Date(r.effective_from)}, ${new Date(r.effective_to)},
             ${r.status}, ${r.module}, ${r.created_by}, ${r.updated_by}
           )

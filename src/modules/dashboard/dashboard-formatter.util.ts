@@ -152,7 +152,7 @@ export function getWidgetItemType(widgetName: string): WidgetItemType {
 
 /**
  * Formats a raw database dashboard record into a clean widget representation:
- * - Omits internal DB columns: product_id, warehouse_id, territory, module,
+ * - Omits internal DB columns: product_id, darkhouse_id, territory, module,
  *   created_by, updated_by, created_at, updated_at, placement.
  * - Applies Section 10 defaults to all widget and item fields.
  */
@@ -202,7 +202,7 @@ export function formatDashboardResponse(
   categoryId: string,
   territory: string | undefined,
   rawWidgets: any[],
-  warehouseId?: string,
+  darkhouseId?: string,
   page?: number,
   limit?: number,
 ): CustomerDashboardResponse {
@@ -247,7 +247,7 @@ export function formatDashboardResponse(
       success: true,
       module: 'LITE',
       categoryId: categoryId || '',
-      warehouseId: warehouseId || '',
+      warehouseId: darkhouseId || '',
       count: cleanWidgets.length,
       widgets: cleanWidgets,
     };

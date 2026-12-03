@@ -6,8 +6,6 @@ import {
   INDIAN_STATE_CODES,
   isIndianStateCode,
   type IndianStateCode,
-  LITE_WAREHOUSES,
-  isLiteWarehouseId,
   PAGINATION_DEFAULTS,
 } from './dashboard.config';
 
@@ -86,6 +84,7 @@ export const createDashboardSchema = z
     items: itemsInputSchema,
     product_id: z.string().trim().optional().nullable(),
     category_id: z.string().trim().optional().nullable(),
+    darkhouse_id: z.string().trim().optional().nullable(),
     warehouse_id: z.string().trim().optional().nullable(),
     redirect_category_id: z.string().trim().optional().nullable(),
     redirect_product_id: z.string().trim().optional().nullable(),
@@ -142,7 +141,8 @@ export const createDashboardSchema = z
       items: data.items && data.items.length > 0 ? data.items : data.Items ?? [],
       product_id: (data.product_id ?? data.Product_Id)?.trim() || '',
       category_id: (data.category_id ?? data.Category_Id)?.trim() || '',
-      warehouse_id: data.warehouse_id?.trim() || '',
+      darkhouse_id: (data.darkhouse_id ?? data.warehouse_id)?.trim() || '',
+      warehouse_id: (data.darkhouse_id ?? data.warehouse_id)?.trim() || '',
       redirect_category_id: data.redirect_category_id?.trim() || '',
       redirect_product_id: data.redirect_product_id?.trim() || '',
       effective_from: data.effective_from ?? null,
@@ -170,6 +170,7 @@ export const updateDashboardSchema = z
     items: z.array(z.any()).optional(),
     product_id: z.string().trim().optional().nullable(),
     category_id: z.string().trim().optional().nullable(),
+    darkhouse_id: z.string().trim().optional().nullable(),
     warehouse_id: z.string().trim().optional().nullable(),
     redirect_category_id: z.string().trim().optional().nullable(),
     redirect_product_id: z.string().trim().optional().nullable(),
@@ -203,7 +204,8 @@ export const updateDashboardSchema = z
       items: data.items ?? data.Items,
       product_id: data.product_id ?? data.Product_Id,
       category_id: data.category_id ?? data.Category_Id,
-      warehouse_id: data.warehouse_id,
+      darkhouse_id: data.darkhouse_id ?? data.warehouse_id,
+      warehouse_id: data.darkhouse_id ?? data.warehouse_id,
       redirect_category_id: data.redirect_category_id,
       redirect_product_id: data.redirect_product_id,
       effective_from: data.effective_from,
@@ -295,7 +297,7 @@ export function validatePaginationParams(rawPage: any, rawLimit: any): { page?: 
  * - module must be HAATZA or LITE
  * - categoryId must be present
  * - territory must be present and a valid Indian state code
- * - For LITE, warehouseId must be present
+ * - For LITE, darkhouseId / warehouseId must be present
  * - page & limit: optional pagination for "Category Products"
  */
 export const customerDashboardQuerySchema = z
@@ -305,6 +307,8 @@ export const customerDashboardQuerySchema = z
     category_id: z.string().trim().optional(),
     territory: z.string().trim().optional(),
     placement: z.string().trim().optional(),
+    darkhouseId: z.string().trim().optional(),
+    darkhouse_id: z.string().trim().optional(),
     warehouseId: z.string().trim().optional(),
     warehouse_id: z.string().trim().optional(),
     raw: z
@@ -392,20 +396,20 @@ export const customerDashboardQuerySchema = z
       }
     }
 
-    // 5. warehouseId check for LITE
+    // 5. darkhouseId / warehouseId check for LITE
     if (mod === 'LITE') {
-      const whId = (data.warehouseId || data.warehouse_id || '').trim();
-      if (!whId) {
+      const dhId = (
+        data.darkhouseId ||
+        data.darkhouse_id ||
+        data.warehouseId ||
+        data.warehouse_id ||
+        ''
+      ).trim();
+      if (!dhId) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['warehouseId'],
           message: 'warehouseId is required for LITE module',
-        });
-      } else if (!isLiteWarehouseId(whId)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['warehouseId'],
-          message: `warehouseId must be one of: ${LITE_WAREHOUSES.join(', ')}. Received: '${whId}'`,
         });
       }
     }
@@ -444,7 +448,20 @@ export const customerDashboardQuerySchema = z
       categoryId: (data.categoryId || data.category_id || '').trim(),
       territory: mod === 'HAATZA' || data.raw ? (data.territory ? String(data.territory).trim() : undefined) : undefined,
       placement: normalizePlacement(data.placement),
-      warehouseId: (data.warehouseId || data.warehouse_id || '').trim(),
+      darkhouseId: (
+        data.darkhouseId ||
+        data.darkhouse_id ||
+        data.warehouseId ||
+        data.warehouse_id ||
+        ''
+      ).trim(),
+      warehouseId: (
+        data.darkhouseId ||
+        data.darkhouse_id ||
+        data.warehouseId ||
+        data.warehouse_id ||
+        ''
+      ).trim(),
       raw: Boolean(data.raw),
       limit: limitNum,
       skip: data.skip,
