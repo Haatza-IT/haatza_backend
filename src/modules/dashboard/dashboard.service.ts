@@ -14,7 +14,6 @@ import { formatDashboardResponse } from './dashboard-formatter.util';
 import { DEFAULT_PLACEMENT, normalizePlacement, isIndianStateCode } from './dashboard.config';
 import { validatePaginationParams } from './dashboard.schema';
 import { validateAndSanitizeWidgetItems } from './dashboard.items-validator';
-import { sanitizeNulls } from '../../common/utils/null-sanitizer.util';
 import type {
   CreateDashboardDto,
   UpdateDashboardDto,
@@ -65,7 +64,7 @@ export class DashboardService {
       effective_from: record.effectiveFrom ? new Date(record.effectiveFrom).toISOString() : '',
       effective_to: record.effectiveTo ? new Date(record.effectiveTo).toISOString() : '',
       status: Boolean(record.status),
-      items: Array.isArray(record.items) ? sanitizeNulls(record.items) : [],
+      items: Array.isArray(record.items) ? record.items : [],
     };
   }
 
@@ -163,8 +162,7 @@ export class DashboardService {
    * Helper to format a database Dashboard record for Admin/CMS API responses.
    */
   private formatWidget(record: any): DashboardWidget {
-    const rawItems = Array.isArray(record.items) ? record.items : [];
-    const sanitizedItems = sanitizeNulls(rawItems);
+    const storedItems = Array.isArray(record.items) ? record.items : [];
     const effectiveFromIso = record.effectiveFrom ? new Date(record.effectiveFrom).toISOString() : '';
     const effectiveToIso = record.effectiveTo ? new Date(record.effectiveTo).toISOString() : '';
     const effective_to = effectiveToIso === PERPETUAL_EXPIRY_ISO ? '' : effectiveToIso;
@@ -176,7 +174,7 @@ export class DashboardService {
       placement: String(record.placement ?? DEFAULT_PLACEMENT),
       sequence: record.sequence !== null && record.sequence !== undefined ? Number(record.sequence) : 0,
       territory: String(record.territory ?? '56'),
-      items: sanitizedItems,
+      items: storedItems,
       product_id: String(record.productId ?? record.product_id ?? ''),
       category_id: String(record.categoryId ?? record.category_id ?? ''),
       warehouse_id: String(

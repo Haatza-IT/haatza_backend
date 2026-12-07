@@ -443,18 +443,8 @@ export function extractSectionAndWhitelistItems(
     .map((item) => {
       const cleanItem: Record<string, unknown> = {};
       for (const field of itemFields) {
-        if (allowedItemKeys.has(field.key)) {
-          let val = item[field.key];
-          if (val === undefined || val === null) {
-            if ('default' in field && field.default !== undefined) {
-              val = field.default;
-            } else if (field.key === 'is_add_to_cart' && field.type === 'boolean') {
-              val = true;
-            }
-          }
-          if (val !== undefined && val !== null) {
-            cleanItem[field.key] = val;
-          }
+        if (allowedItemKeys.has(field.key) && field.key in item && item[field.key] !== undefined) {
+          cleanItem[field.key] = item[field.key];
         }
       }
       return cleanItem;

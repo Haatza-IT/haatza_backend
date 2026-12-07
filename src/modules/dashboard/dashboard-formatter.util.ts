@@ -1,7 +1,5 @@
 import {
-  WIDGET_NAME_TO_TYPE,
   FIELD_DEFAULTS,
-  WidgetItemType,
 } from './dashboard.config';
 import { extractSectionAndWhitelistItems } from './dashboard.items-validator';
 import type {
@@ -9,11 +7,6 @@ import type {
   CustomerDashboardResponse,
 } from './dashboard.types';
 
-/**
- * Normalizes a field value based on its target data type according to Section 10.
- * Preserves genuine values (e.g. false, 0, non-empty strings) and only substitutes
- * default values when the field is null, undefined, or missing.
- */
 function normalizeString(val: unknown, fallback = ''): string {
   if (val === null || val === undefined) return fallback;
   return String(val);
@@ -25,137 +18,12 @@ function normalizeInt(val: unknown, fallback = 0): number {
   return Number.isNaN(n) ? fallback : n;
 }
 
-function normalizeDecimal(val: unknown, fallback = 0.0): number {
-  if (val === null || val === undefined || val === '') return fallback;
-  const n = parseFloat(String(val));
-  return Number.isNaN(n) ? fallback : Math.round(n * 100) / 100;
-}
-
-function normalizeBoolean(val: unknown, fallback = false): boolean {
-  if (val === null || val === undefined) return fallback;
-  if (typeof val === 'boolean') return val;
-  const s = String(val).toLowerCase().trim();
-  if (s === 'true' || s === '1') return true;
-  if (s === 'false' || s === '0') return false;
-  return fallback;
-}
-
-/**
- * Formats a single item inside the `items` array based on the widget item type.
- * Enforces all required fields per Section 10, passes unmapped fields through,
- * and preserves valid falsy values (0, false, empty strings).
- */
-export function formatWidgetItem(item: any, itemType: WidgetItemType): any {
-  if (!item || typeof item !== 'object') {
-    return item;
-  }
-
-  // Clone item so we don't mutate input
-  const formatted: Record<string, any> = { ...item };
-
-  if (itemType === 'BANNER') {
-    formatted.banner_image = normalizeString(
-      formatted.banner_image ?? formatted.bannerImage ?? formatted.imageUrl ?? formatted.image,
-      FIELD_DEFAULTS.BANNER_ITEM.banner_image,
-    );
-    formatted.title = normalizeString(
-      formatted.title,
-      FIELD_DEFAULTS.BANNER_ITEM.title,
-    );
-    formatted.content = normalizeString(
-      formatted.content ?? formatted.subtitle,
-      FIELD_DEFAULTS.BANNER_ITEM.content,
-    );
-    formatted.redirect_category_id = normalizeString(
-      formatted.redirect_category_id ?? formatted.redirectCategoryId,
-      FIELD_DEFAULTS.BANNER_ITEM.redirect_category_id,
-    );
-    formatted.redirect_url = normalizeString(
-      formatted.redirect_url ?? formatted.redirectUrl,
-      FIELD_DEFAULTS.BANNER_ITEM.redirect_url,
-    );
-  } else if (itemType === 'CATEGORY_TILE') {
-    formatted.category_name = normalizeString(
-      formatted.category_name ?? formatted.categoryName ?? formatted.name,
-      FIELD_DEFAULTS.CATEGORY_TILE.category_name,
-    );
-    formatted.category_image = normalizeString(
-      formatted.category_image ?? formatted.categoryImage ?? formatted.image,
-      FIELD_DEFAULTS.CATEGORY_TILE.category_image,
-    );
-    formatted.category_id = normalizeString(
-      formatted.category_id ?? formatted.categoryId ?? formatted.id,
-      FIELD_DEFAULTS.CATEGORY_TILE.category_id,
-    );
-  } else if (itemType === 'PRODUCT') {
-    formatted.product_id = normalizeString(
-      formatted.product_id ?? formatted.productId ?? formatted.id,
-      FIELD_DEFAULTS.PRODUCT_ITEM.product_id,
-    );
-    formatted.product_title = normalizeString(
-      formatted.product_title ?? formatted.productTitle ?? formatted.productName ?? formatted.name,
-      FIELD_DEFAULTS.PRODUCT_ITEM.product_title,
-    );
-    formatted.product_image = normalizeString(
-      formatted.product_image ?? formatted.productImage ?? formatted.productCoverImage ?? formatted.image,
-      FIELD_DEFAULTS.PRODUCT_ITEM.product_image,
-    );
-    formatted.category_id = normalizeString(
-      formatted.category_id ?? formatted.categoryId,
-      FIELD_DEFAULTS.PRODUCT_ITEM.category_id,
-    );
-    formatted.mrp = normalizeDecimal(
-      formatted.mrp,
-      FIELD_DEFAULTS.PRODUCT_ITEM.mrp,
-    );
-    formatted.discount_price = normalizeDecimal(
-      formatted.discount_price ?? formatted.discountPrice ?? formatted.onSalePrice ?? formatted.price,
-      FIELD_DEFAULTS.PRODUCT_ITEM.discount_price,
-    );
-    formatted.discount_percentage = normalizeInt(
-      formatted.discount_percentage ?? formatted.discountPercentage ?? formatted.discount,
-      FIELD_DEFAULTS.PRODUCT_ITEM.discount_percentage,
-    );
-    formatted.is_add_to_cart = normalizeBoolean(
-      formatted.is_add_to_cart ?? formatted.isAddToCart,
-      FIELD_DEFAULTS.PRODUCT_ITEM.is_add_to_cart,
-    );
-  }
-
-  // Remove any unintentional undefined or null values across the item
-  for (const [k, v] of Object.entries(formatted)) {
-    if (v === null || v === undefined) {
-      formatted[k] = '';
-    }
-  }
-
-  return formatted;
-}
-
-/**
- * Determines the widget item type from the widget name
- */
-export function getWidgetItemType(widgetName: string): WidgetItemType {
-  const trimmed = (widgetName || '').trim();
-  if (WIDGET_NAME_TO_TYPE[trimmed]) {
-    return WIDGET_NAME_TO_TYPE[trimmed];
-  }
-
-  const lower = trimmed.toLowerCase();
-  if (lower.includes('category') || lower.includes('categories')) {
-    return 'CATEGORY_TILE';
-  }
-  if (lower.includes('banner')) {
-    return 'BANNER';
-  }
-  return 'PRODUCT';
-}
-
 /**
  * Formats a raw database dashboard record into a clean widget representation:
  * - Omits internal DB columns: product_id, darkhouse_id, territory, module,
  *   created_by, updated_by, created_at, updated_at, placement.
- * - Applies Section 10 defaults to all widget and item fields.
+ * - Returns the stored `items` JSONB array directly without adding, removing, renaming,
+ *   or defaulting any item properties.
  */
 export function formatCleanWidget(raw: any): CleanDashboardWidget {
   const widgetId = normalizeString(raw.widget_id ?? raw.widgetId, FIELD_DEFAULTS.WIDGET.widget_id);
@@ -175,7 +43,7 @@ export function formatCleanWidget(raw: any): CleanDashboardWidget {
   );
 
   // New dynamic widget row (has widget_master_id):
-  // Add widget_code and section, return items without _section whitelisted by required_data
+  // Add widget_code and section, return stored items without _section and without adding extra fields
   if (raw.widget_master_id && raw.widget_master) {
     const { section, items } = extractSectionAndWhitelistItems(
       raw.items,
@@ -195,9 +63,8 @@ export function formatCleanWidget(raw: any): CleanDashboardWidget {
     };
   }
 
-  const rawItems = Array.isArray(raw.items) ? raw.items : [];
-  const itemType = getWidgetItemType(widgetName);
-  const formattedItems = rawItems.map((item: any) => formatWidgetItem(item, itemType));
+  // Legacy row: return stored items JSONB array exactly as stored in the database
+  const storedItems = Array.isArray(raw.items) ? raw.items : [];
 
   return {
     widget_id: widgetId,
@@ -206,7 +73,7 @@ export function formatCleanWidget(raw: any): CleanDashboardWidget {
     widget_redirect_to: widgetRedirectTo,
     redirect_category_id: redirectCategoryId,
     redirect_product_id: redirectProductId,
-    items: formattedItems,
+    items: storedItems,
   };
 }
 
