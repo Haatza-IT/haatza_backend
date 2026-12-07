@@ -289,3 +289,24 @@ export const categoryProductsQuerySchema = z.object({
     .optional()
     .default(20),
 });
+
+/**
+ * Path param validation for GET /products/:productId/details.
+ */
+export const productIdParamSchema = z
+  .string()
+  .trim()
+  .uuid({ message: 'productId must be a valid UUID' });
+
+/**
+ * Query validation for GET /products/:productId/details.
+ */
+export const productDetailsQuerySchema = z.object({
+  user_email_id: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) => (val && val.length > 0 ? val : undefined)),
+});
+
+export type ProductDetailsQueryDto = z.infer<typeof productDetailsQuerySchema>;

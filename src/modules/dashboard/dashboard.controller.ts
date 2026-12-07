@@ -109,7 +109,7 @@ export class DashboardController {
    * Admin Endpoint: Seed/re-initialize the 169 HAATZA dashboard rows.
    * Method: POST /api/dashboard/seed
    * Header: x-admin-key: <ADMIN_API_KEY>
-   * Uses ON CONFLICT (widget_id) DO NOTHING: safe to re-run and never overwrites.
+   * Skips a row if the same widget_id already exists: safe to re-run and never overwrites.
    */
   @UseGuards(AdminAuthGuard)
   @Post('seed')
@@ -207,7 +207,7 @@ export class DashboardController {
   }
 
   /**
-   * Retrieves a single dashboard widget by widget_id.
+   * Retrieves a single dashboard widget. Accepts the UUID `id` primary key, with `widget_id` as a fallback.
    * Method: GET /api/dashboard/:id
    */
   @UseGuards(AdminAuthGuard)
@@ -220,6 +220,7 @@ export class DashboardController {
 
   /**
    * Updates an existing dashboard widget completely.
+   * Accepts the UUID `id` primary key, with `widget_id` as a fallback.
    * Supports dynamic widget_master validation when widgetMasterId is sent,
    * and legacy updates otherwise.
    * Method: PUT /api/dashboard/:id
@@ -239,7 +240,7 @@ export class DashboardController {
   }
 
   /**
-   * Enables or disables a dashboard widget by widget_id.
+   * Enables or disables a dashboard widget. Accepts the UUID `id` primary key, with `widget_id` as a fallback.
    * Declared before PATCH :id.
    * Method: PATCH /api/dashboard/:id/status
    */
@@ -260,6 +261,7 @@ export class DashboardController {
 
   /**
    * Updates an existing dashboard widget partially (legacy flow).
+   * Accepts the UUID `id` primary key, with `widget_id` as a fallback.
    * Method: PATCH /api/dashboard/:id
    */
   @UseGuards(AdminAuthGuard)
@@ -272,7 +274,7 @@ export class DashboardController {
   }
 
   /**
-   * Deletes a dashboard widget by widget_id.
+   * Deletes a dashboard widget. Accepts the UUID `id` primary key, with `widget_id` as a fallback.
    * Method: DELETE /api/dashboard/:id
    */
   @UseGuards(AdminAuthGuard)

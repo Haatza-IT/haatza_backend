@@ -22,6 +22,9 @@ import {
   updateProductSchema,
   productQuerySchema,
   categoryProductsQuerySchema,
+  productIdParamSchema,
+  productDetailsQuerySchema,
+  type ProductDetailsQueryDto,
 } from './products.schema';
 import type {
   CreateProductDto,
@@ -31,6 +34,7 @@ import type {
   ProductResponse,
   ProductListResponse,
   CategoryProductListResponse,
+  ProductDetailsResponse,
 } from './products.types';
 
 @Controller(['api/products', 'products'])
@@ -72,6 +76,18 @@ export class ProductsController {
     query: CategoryProductsQueryDto,
   ): Promise<CategoryProductListResponse> {
     return this.productsService.getProductsByCategory(query);
+  }
+
+  /**
+   * Retrieves product details and active cart status for a product UUID.
+   * Placed before @Get(':id') so ':productId/details' matches cleanly.
+   */
+  @Get(':productId/details')
+  async getProductDetails(
+    @Param('productId', new ZodValidationPipe(productIdParamSchema)) productId: string,
+    @Query(new ZodValidationPipe(productDetailsQuerySchema)) query: ProductDetailsQueryDto,
+  ): Promise<ProductDetailsResponse> {
+    return this.productsService.getProductDetails(productId, query.user_email_id);
   }
 
   /**

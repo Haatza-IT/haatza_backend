@@ -170,3 +170,49 @@ export interface CategoryProductListResponse {
   data: CategoryProductItem[];
 }
 
+export interface ProductDetailsCart {
+  cart_id: string;
+  variant_id: string;
+  quantity: number;
+}
+
+export interface ProductDetailsData {
+  product_id: string;
+  product_name: string;
+  brand: string | null;
+  product_cover_image: string | null;
+  product_images: unknown;
+  product_options: unknown;
+  manage_variants: boolean;
+  variant_price: unknown;
+  ribbon: string | null;
+  product_specification: unknown;
+  product_highlights: unknown;
+  status: boolean;
+  is_active_ad: boolean;
+  haatza_verified: boolean;
+  promotional_images: unknown;
+  payment_type: string | null;
+  return_policy: string | null;
+  delivery_charges: boolean;
+  size_chart: string | null;
+  is_sell_and_earn: boolean;
+  is_sell_and_earn_commission: number;
+  is_domestic: boolean;
+  rating: number | null;
+  price: number;
+  discount: number | null;
+  mrp: number | null;
+  onsale_price: number | null;
+  cod_price: number | null;
+  upi_price: number | null;
+  upi_payment_discount: number | null;
+  is_cart_added: boolean;
+  cart: ProductDetailsCart | null;
+}
+
+export interface ProductDetailsResponse {
+  success: boolean;
+  data: ProductDetailsData;
+}
+

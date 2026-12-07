@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException, BadRequestException, Inject } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Inject, Logger } from '@nestjs/common';
+import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { sanitizeNulls } from '../../common/utils/null-sanitizer.util';
 import type {
@@ -11,10 +12,12 @@ import type {
   CategoryProductItem,
   CategoryProductListResponse,
   SerializedProduct,
+  ProductDetailsResponse,
 } from './products.types';
 
 @Injectable()
 export class ProductsService {
+  private readonly logger = new Logger(ProductsService.name);
   private readonly cache = new Map<string, { data: any; expiresAt: number }>();
   private readonly CACHE_TTL_MS = 30000; // 30 seconds
 
@@ -667,6 +670,122 @@ export class ProductsService {
       totalPages,
       data,
     };
+  }
+
+  private async fetchProductForDetails(productId: string): Promise<any | null> {
+    const rows = await this.prisma.$queryRaw<any[]>(Prisma.sql`
+      SELECT
+        product_id, product_name, brand, product_cover_image, product_images,
+        product_options, manage_variants, variant_price, ribbon,
+        product_specification, product_highlights, status, is_active_ad,
+        haatza_verified, promotional_images, payment_type, return_policy,
+        delivery_charges, size_chart, is_sell_and_earn,
+        is_sell_and_earn_commission, is_domestic, rating, price, discount,
+        mrp, onsale_price, cod_price, upi_price, upi_payment_discount
+      FROM products
+      WHERE product_id = ${productId}::uuid
+      LIMIT 1
+    `);
+    return rows[0] ?? null;
+  }
+
+  // is_cart = true matters: user_cart also stores wishlist / save-for-later rows
+  private async fetchCartRowForDetails(
+    productId: string,
+    userEmailId: string,
+  ): Promise<{ cart_id: string; variant_id: string; quantity: number } | null> {
+    const rows = await this.prisma.$queryRaw<any[]>(Prisma.sql`
+      SELECT cart_id, variant_id, quantity
+      FROM user_cart
+      WHERE product_id = ${productId}::uuid
+        AND user_email_id = ${userEmailId}
+        AND is_cart = true
+      LIMIT 1
+    `);
+    return rows[0] ?? null;
+  }
+
+  private toNullableNumber(value: unknown): number | null {
+    if (value === null || value === undefined || value === '') return null;
+    const num = Number(value);
+    return Number.isFinite(num) ? num : null;
+  }
+
+  /**
+   * Retrieves product details and whether the product is currently in the user's active cart.
+   */
+  async getProductDetails(
+    productId: string,
+    userEmailId?: string,
+  ): Promise<ProductDetailsResponse> {
+    try {
+      const [p, cartRow] = await Promise.all([
+        this.fetchProductForDetails(productId),
+        userEmailId
+          ? this.fetchCartRowForDetails(productId, userEmailId)
+          : Promise.resolve(null),
+      ]);
+
+      if (!p) {
+        throw new NotFoundException('Product not found');
+      }
+
+      // TODO: When is_cart_added = true AND p.delivery_charges = true,
+      // call DeliveryService.calculateDeliveryCharge() with products.seller_pincode and buyer pincode.
+
+      return {
+        success: true,
+        data: {
+          product_id: String(p.product_id),
+          product_name: String(p.product_name ?? ''),
+          brand: p.brand ?? null,
+          product_cover_image: p.product_cover_image ?? null,
+          product_images: p.product_images ?? [],
+          product_options: p.product_options ?? [],
+          manage_variants: Boolean(p.manage_variants),
+          variant_price: p.variant_price ?? [],
+          ribbon: p.ribbon ?? null,
+          product_specification: p.product_specification ?? {},
+          product_highlights: p.product_highlights ?? [],
+          status: Boolean(p.status),
+          is_active_ad: Boolean(p.is_active_ad),
+          haatza_verified: Boolean(p.haatza_verified),
+          promotional_images: p.promotional_images ?? [],
+          payment_type: p.payment_type ?? null,
+          return_policy: p.return_policy ?? null,
+          delivery_charges: Boolean(p.delivery_charges),
+          size_chart: p.size_chart ?? null,
+          is_sell_and_earn: Boolean(p.is_sell_and_earn),
+          is_sell_and_earn_commission: Number(p.is_sell_and_earn_commission ?? 0),
+          is_domestic: Boolean(p.is_domestic),
+          rating: this.toNullableNumber(p.rating),
+          price: Number(p.price ?? 0),
+          discount: this.toNullableNumber(p.discount),
+          mrp: this.toNullableNumber(p.mrp),
+          onsale_price: this.toNullableNumber(p.onsale_price),
+          cod_price: this.toNullableNumber(p.cod_price),
+          upi_price: this.toNullableNumber(p.upi_price),
+          upi_payment_discount: this.toNullableNumber(p.upi_payment_discount),
+          is_cart_added: Boolean(cartRow),
+          cart: cartRow
+            ? {
+                cart_id: String(cartRow.cart_id),
+                variant_id: String(cartRow.variant_id ?? ''),
+                quantity: Number(cartRow.quantity),
+              }
+            : null,
+        },
+      };
+    } catch (err) {
+      if (err instanceof NotFoundException || err instanceof BadRequestException) {
+        throw err;
+      }
+      this.logger.error(
+        `Failed to fetch product details for ${productId}`,
+        err instanceof Error ? err.stack : String(err),
+      );
+      throw err;
+    }
   }
 
   /**

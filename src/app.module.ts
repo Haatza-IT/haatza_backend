@@ -16,6 +16,7 @@ import { CategoryHeaderModule } from './category-header/category-header.module';
 import { AppBarCategoriesModule } from './modules/app-bar-categories/app-bar-categories.module';
 import { DarkhousesModule } from './modules/darkhouses/darkhouses.module';
 import { WidgetMasterModule } from './modules/widget-master/widget-master.module';
+import { DeliveryModule } from './modules/delivery/delivery.module';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { WidgetMasterModule } from './modules/widget-master/widget-master.module
     AppBarCategoriesModule,
     DarkhousesModule,
     WidgetMasterModule,
+    DeliveryModule,
   ],
   providers: [
     {

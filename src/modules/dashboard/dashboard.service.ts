@@ -68,7 +68,7 @@ export class DashboardService {
   ) {}
 
   /**
-   * Resolves a dashboard row by either its new UUID `id` or primary key `widget_id`.
+   * Resolves a dashboard row by its UUID primary key `id` (preferred) or falls back to `widget_id`.
    */
   private async resolveExistingRow(identifier: string) {
     const trimmed = identifier.trim();
@@ -77,11 +77,15 @@ export class DashboardService {
     }
 
     const record = UUID_REGEX.test(trimmed)
-      ? await this.prisma.dashboard.findFirst({
-          where: { OR: [{ id: trimmed }, { widgetId: trimmed }] },
+      ? (await this.prisma.dashboard.findUnique({
+          where: { id: trimmed },
           select: ADMIN_DASHBOARD_SELECT,
-        })
-      : await this.prisma.dashboard.findUnique({
+        })) ??
+        (await this.prisma.dashboard.findFirst({
+          where: { widgetId: trimmed },
+          select: ADMIN_DASHBOARD_SELECT,
+        }))
+      : await this.prisma.dashboard.findFirst({
           where: { widgetId: trimmed },
           select: ADMIN_DASHBOARD_SELECT,
         });
@@ -348,13 +352,14 @@ export class DashboardService {
       const records = await this.prisma.dashboard.findMany({
         where,
         select: {
+          id: true,
           widgetId: true,
           widgetName: true,
           sequence: true,
           territory: true,
           items: true,
         },
-        orderBy: [{ sequence: 'asc' }, { widgetId: 'asc' }],
+        orderBy: [{ sequence: 'asc' }, { widgetId: 'asc' }, { id: 'asc' }],
       });
 
       // Exact-state territory priority for HAATZA; deduplication by sequence for LITE
@@ -370,18 +375,25 @@ export class DashboardService {
           }
         } else if (rawModule === 'LITE') {
           // Two rows with the same logical widget (sequence) must never both be returned:
-          // if duplicate sequences occur, keep the lowest widget_id and report/log it
+          // if duplicate sequences occur, keep the lowest (widget_id, id) and report/log it
+          const widgetCmp = record.widgetId.localeCompare(existing.widgetId);
+          const pickIncoming =
+            widgetCmp < 0 || (widgetCmp === 0 && record.id.localeCompare(existing.id) < 0);
+          const kept = pickIncoming ? record : existing;
           this.logger.warn(
-            `Duplicate sequence ${record.sequence} detected in LITE module for category ${categoryId}, darkhouse ${darkhouseId}. Keeping lowest widget_id '${existing.widgetId < record.widgetId ? existing.widgetId : record.widgetId}'`,
+            `Duplicate sequence ${record.sequence} detected in LITE module for category ${categoryId}, darkhouse ${darkhouseId}. Keeping lowest widget_id '${kept.widgetId}' (id '${kept.id}')`,
           );
-          if (record.widgetId.localeCompare(existing.widgetId) < 0) {
+          if (pickIncoming) {
             selectedMap.set(record.sequence, record);
           }
         }
       }
 
       const deduplicatedRecords = Array.from(selectedMap.values()).sort(
-        (a, b) => a.sequence - b.sequence || a.widgetId.localeCompare(b.widgetId),
+        (a, b) =>
+          a.sequence - b.sequence ||
+          a.widgetId.localeCompare(b.widgetId) ||
+          a.id.localeCompare(b.id),
       );
 
       // Format response with default values, clean envelope, and optional pagination
@@ -444,9 +456,9 @@ export class DashboardService {
       for (let attempt = 0; attempt < 5; attempt++) {
         const candidate = crypto.randomBytes(8).toString('hex');
         if (/^w0/i.test(candidate)) continue;
-        const existing = await tx.dashboard.findUnique({
+        const existing = await tx.dashboard.findFirst({
           where: { widgetId: candidate },
-          select: { widgetId: true },
+          select: { id: true },
         });
         if (!existing) {
           generatedId = candidate;
@@ -493,9 +505,9 @@ export class DashboardService {
   async createWidget(dto: CreateDashboardDto): Promise<DashboardResponse> {
     const widgetId = (dto.widget_id || (dto as any).Widget_id || '').trim();
 
-    const existing = await this.prisma.dashboard.findUnique({
+    const existing = await this.prisma.dashboard.findFirst({
       where: { widgetId },
-      select: { widgetId: true },
+      select: { id: true },
     });
 
     if (existing) {
@@ -584,6 +596,7 @@ export class DashboardService {
           { placement: 'asc' },
           { sequence: 'asc' },
           { widgetId: 'asc' },
+          { id: 'asc' },
         ],
       }),
     ]);
@@ -630,7 +643,7 @@ export class DashboardService {
     const records = await this.prisma.dashboard.findMany({
       where,
       select: ADMIN_DASHBOARD_SELECT,
-      orderBy: [{ sequence: 'asc' }, { widgetId: 'asc' }],
+      orderBy: [{ sequence: 'asc' }, { widgetId: 'asc' }, { id: 'asc' }],
     });
 
     return {
@@ -665,7 +678,7 @@ export class DashboardService {
         : existing.sequence;
 
       return tx.dashboard.update({
-        where: { widgetId: existing.widgetId },
+        where: { id: existing.id },
         data: {
           widgetName: dto.widgetName,
           module: dto.module,
@@ -704,7 +717,7 @@ export class DashboardService {
 
     const actor = (adminEmail || 'ADMIN').trim() || 'ADMIN';
     const updated = await this.prisma.dashboard.update({
-      where: { widgetId: existing.widgetId },
+      where: { id: existing.id },
       data: {
         status,
         updatedBy: actor,
@@ -771,7 +784,7 @@ export class DashboardService {
     }
 
     const updated = await this.prisma.dashboard.update({
-      where: { widgetId: existing.widgetId },
+      where: { id: existing.id },
       data: updateData,
       select: ADMIN_DASHBOARD_SELECT,
     });
@@ -791,8 +804,8 @@ export class DashboardService {
     const existing = await this.resolveExistingRow(identifier);
 
     await this.prisma.dashboard.delete({
-      where: { widgetId: existing.widgetId },
-      select: { widgetId: true },
+      where: { id: existing.id },
+      select: { id: true },
     });
 
     this.cacheService.clearAll();
@@ -804,8 +817,8 @@ export class DashboardService {
   }
 
   /**
-   * Admin Seed: Inserts the 628 HAATZA + LITE dashboard rows using ON CONFLICT (widget_id) DO NOTHING.
-   * Safe to rerun, never overwrites existing items or legacy rows.
+   * Admin Seed: Inserts the 628 HAATZA + LITE dashboard rows when widget_id is not already present.
+   * Safe to rerun without relying on a unique constraint on widget_id.
    */
   async seedDashboard(): Promise<{ totalAttempted: number; totalInserted: number }> {
     const { generate628DashboardRows } = await import('./dashboard-seed.util');
@@ -814,21 +827,25 @@ export class DashboardService {
 
     for (const r of rows) {
       try {
-        await this.prisma.$executeRaw`
+        const affected = await this.prisma.$executeRaw`
           INSERT INTO dashboard (
             widget_id, widget_name, placement, sequence,
             territory, items, category_id, darkhouse_id,
             effective_from, effective_to,
             status, module, created_by, updated_by
-          ) VALUES (
+          )
+          SELECT
             ${r.widget_id}, ${r.widget_name}, ${r.placement}, ${r.sequence},
             ${r.territory}, ${JSON.stringify(r.items)}::jsonb, ${r.category_id}, ${r.darkhouse_id},
             ${new Date(r.effective_from)}, ${new Date(r.effective_to)},
             ${r.status}, ${r.module}, ${r.created_by}, ${r.updated_by}
-          )
-          ON CONFLICT (widget_id) DO NOTHING;
+          WHERE NOT EXISTS (
+            SELECT 1 FROM dashboard WHERE widget_id = ${r.widget_id}
+          );
         `;
-        totalInserted++;
+        if (affected > 0) {
+          totalInserted++;
+        }
       } catch (err: any) {
         this.logger.warn(`Seed row ${r.widget_id} skipped or error: ${err.message}`);
       }
