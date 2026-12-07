@@ -25,16 +25,12 @@ export function getItemsForWidget(widgetId: string): any[] {
 export interface DashboardSeedRow {
   widget_id: string;
   widget_name: string;
-  widget_redirect_to: string;
   placement: string;
   sequence: number;
   territory: string;
   items: any[];
-  product_id: string;
   category_id: string;
   darkhouse_id: string;
-  redirect_category_id: string;
-  redirect_product_id: string;
   effective_from: string;
   effective_to: string;
   status: boolean;
@@ -74,16 +70,12 @@ export function generate628DashboardRows(): DashboardSeedRow[] {
       const row: DashboardSeedRow = {
         widget_id: widgetId,
         widget_name: widgetDef.widgetName,
-        widget_redirect_to: widgetDef.widgetRedirectTo,
         placement: 'DESKTOP',
         sequence: seq,
         territory: 'ALL',
         items,
-        product_id: '',
         category_id: cat.categoryId,
         darkhouse_id: '',
-        redirect_category_id: '',
-        redirect_product_id: '',
         effective_from: HAATZA_EFFECTIVE_FROM,
         effective_to: HAATZA_EFFECTIVE_TO,
         status: true,
@@ -112,16 +104,12 @@ export function generate628DashboardRows(): DashboardSeedRow[] {
         const row: DashboardSeedRow = {
           widget_id: widgetId,
           widget_name: t.widgetName,
-          widget_redirect_to: 'NONE',
           placement,
           sequence: t.sequence,
           territory: 'ALL',
           items: t.items,
-          product_id: '',
           category_id: t.categoryId,
           darkhouse_id: warehouse,
-          redirect_category_id: '',
-          redirect_product_id: '',
           effective_from: LITE_EFFECTIVE_FROM,
           effective_to: LITE_EFFECTIVE_TO,
           status: true,

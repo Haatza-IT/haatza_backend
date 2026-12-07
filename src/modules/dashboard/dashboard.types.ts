@@ -40,15 +40,9 @@ export interface WidgetPagination {
 
 export interface CleanDashboardWidget {
   widget_id: string;
-  widget_code?: string;
   widget_name: string;
   sequence: number;
-  widget_redirect_to: string;
-  redirect_category_id: string;
-  redirect_product_id: string;
-  section?: Record<string, any>;
   items: any[];
-  pagination?: WidgetPagination;
 }
 
 export interface CustomerDashboardResponse {
@@ -76,18 +70,15 @@ export interface DashboardQueryDto {
 export type CustomerDashboardQueryDto = DashboardQueryDto;
 
 export interface DashboardWidget {
+  id: string | null;
   widget_id: string;
   widget_name: string;
-  widget_redirect_to: string;
   placement: string;
   sequence: number;
   territory: string;
   items: any[];
-  product_id: string;
   category_id: string;
   warehouse_id: string;
-  redirect_category_id: string;
-  redirect_product_id: string;
   effective_from: string;
   effective_to: string;
   status: boolean;
@@ -101,17 +92,13 @@ export interface DashboardWidget {
 export interface CreateDashboardDto {
   widget_id: string;
   widget_name: string;
-  widget_redirect_to?: string | null;
   placement?: string | null;
   sequence?: number | null;
   territory?: string | null;
   items?: any[];
-  product_id?: string | null;
   category_id?: string | null;
   darkhouse_id?: string | null;
   warehouse_id?: string | null;
-  redirect_category_id?: string | null;
-  redirect_product_id?: string | null;
   effective_from?: string | Date | null;
   effective_to?: string | Date | null;
   status?: boolean;
@@ -123,17 +110,13 @@ export interface CreateDashboardDto {
 export interface UpdateDashboardDto {
   widget_id?: string;
   widget_name?: string;
-  widget_redirect_to?: string | null;
   placement?: string | null;
   sequence?: number | null;
   territory?: string | null;
   items?: any[];
-  product_id?: string | null;
   category_id?: string | null;
   darkhouse_id?: string | null;
   warehouse_id?: string | null;
-  redirect_category_id?: string | null;
-  redirect_product_id?: string | null;
   effective_from?: string | Date | null;
   effective_to?: string | Date | null;
   status?: boolean;
@@ -181,9 +164,8 @@ export interface DashboardAdminQueryDto {
 }
 
 export interface DashboardAdminWidget {
+  id: string | null;
   widget_id: string;
-  widget_master_id: string | null;
-  widget_code: string | null;
   widget_name: string;
   module: string;
   category_id: string;

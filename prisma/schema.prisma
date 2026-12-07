@@ -206,35 +206,29 @@ model RefreshToken {
 }
 
 model Dashboard {
-  widgetId           String         @id @map("widget_id")
-  widgetName         String         @map("widget_name")
-  widgetRedirectTo   String         @default("") @map("widget_redirect_to")
-  placement          String         @default("HOME") @map("placement")
-  sequence           Int            @default(0) @map("sequence")
-  territory          String         @default("ALL") @map("territory")
-  items              Json           @default("[]") @map("items")
-  productId          String         @default("") @map("product_id")
-  categoryId         String         @default("") @map("category_id")
-  darkhouseId        String         @default("") @map("darkhouse_id")
-  redirectCategoryId String         @default("") @map("redirect_category_id")
-  redirectProductId  String         @default("") @map("redirect_product_id")
-  effectiveFrom      DateTime       @default(now()) @map("effective_from") @db.Timestamptz(6)
-  effectiveTo        DateTime       @default(dbgenerated("'2099-12-31 23:59:59+00'::timestamptz")) @map("effective_to") @db.Timestamptz(6)
-  status             Boolean        @default(true) @map("status")
-  module             String         @map("module")
-  createdBy          String         @default("SYSTEM") @map("created_by")
-  updatedBy          String         @default("SYSTEM") @map("updated_by")
-  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  widget_master_id   String?
-  widget_master      widget_master? @relation(fields: [widget_master_id], references: [widget_id], onDelete: NoAction, onUpdate: NoAction, map: "dashboard_widget_master_fk")
+  widgetId      String   @id @map("widget_id")
+  widgetName    String   @map("widget_name")
+  placement     String   @default("HOME") @map("placement")
+  sequence      Int      @default(0) @map("sequence")
+  territory     String   @default("ALL") @map("territory")
+  items         Json     @default("[]") @map("items")
+  categoryId    String   @default("") @map("category_id")
+  darkhouseId   String   @default("") @map("darkhouse_id")
+  effectiveFrom DateTime @default(now()) @map("effective_from") @db.Timestamptz(6)
+  effectiveTo   DateTime @default(dbgenerated("'2099-12-31 23:59:59+00'::timestamptz")) @map("effective_to") @db.Timestamptz(6)
+  status        Boolean  @default(true) @map("status")
+  module        String   @map("module")
+  createdBy     String   @default("SYSTEM") @map("created_by")
+  updatedBy     String   @default("SYSTEM") @map("updated_by")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id            String?  @default(dbgenerated("gen_random_uuid()")) @map("id") @db.Uuid
 
-  @@index([placement, sequence])
+  @@index([placement, sequence], map: "dashboard_placement_sequence_idx")
   @@index([module, status, sequence, createdAt], map: "dashboard_module_status_seq_idx")
-  @@index([territory])
-  @@index([darkhouseId])
-  @@index([effectiveFrom, effectiveTo])
-  @@index([widget_master_id], map: "idx_dashboard_widget_master_id")
+  @@index([territory], map: "dashboard_territory_idx")
+  @@index([darkhouseId], map: "dashboard_warehouse_id_idx")
+  @@index([effectiveFrom, effectiveTo], map: "dashboard_effective_dates_idx")
   @@map("dashboard")
 }
 
@@ -305,19 +299,18 @@ model NestDuration {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model widget_master {
-  widget_id      String      @id @db.VarChar(30)
-  widget_code    String      @unique @db.VarChar(50)
-  widget_name    String      @db.VarChar(150)
+  widget_id      String    @id @db.VarChar(30)
+  widget_code    String    @unique @db.VarChar(50)
+  widget_name    String    @db.VarChar(150)
   description    String?
-  status         Boolean     @default(true)
-  effective_from DateTime?   @db.Timestamptz(6)
-  effective_to   DateTime?   @db.Timestamptz(6)
-  required_data  Json        @default("{}")
-  created_by     String?     @db.VarChar(50)
-  created_at     DateTime    @default(now()) @db.Timestamptz(6)
-  updated_by     String?     @db.VarChar(50)
-  updated_at     DateTime    @default(now()) @db.Timestamptz(6)
-  dashboard      Dashboard[]
+  status         Boolean   @default(true)
+  effective_from DateTime? @db.Timestamptz(6)
+  effective_to   DateTime? @db.Timestamptz(6)
+  required_data  Json      @default("{}")
+  created_by     String?   @db.VarChar(50)
+  created_at     DateTime  @default(now()) @db.Timestamptz(6)
+  updated_by     String?   @db.VarChar(50)
+  updated_at     DateTime  @default(now()) @db.Timestamptz(6)
 }
 
 model app_bar_categories {

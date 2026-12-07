@@ -35,6 +35,27 @@ export const PERPETUAL_EXPIRY_DATE = new Date(PERPETUAL_EXPIRY_ISO);
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// Columns confirmed to exist in the current PostgreSQL dashboard table
+const ADMIN_DASHBOARD_SELECT = {
+  id: true,
+  widgetId: true,
+  widgetName: true,
+  placement: true,
+  sequence: true,
+  territory: true,
+  items: true,
+  categoryId: true,
+  darkhouseId: true,
+  effectiveFrom: true,
+  effectiveTo: true,
+  status: true,
+  module: true,
+  createdBy: true,
+  updatedBy: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
 @Injectable()
 export class DashboardService {
   private readonly logger = new Logger(DashboardService.name);
@@ -47,13 +68,40 @@ export class DashboardService {
   ) {}
 
   /**
+   * Resolves a dashboard row by either its new UUID `id` or primary key `widget_id`.
+   */
+  private async resolveExistingRow(identifier: string) {
+    const trimmed = identifier.trim();
+    if (!trimmed) {
+      throw new NotFoundException('Dashboard widget identifier is required.');
+    }
+
+    const record = UUID_REGEX.test(trimmed)
+      ? await this.prisma.dashboard.findFirst({
+          where: { OR: [{ id: trimmed }, { widgetId: trimmed }] },
+          select: ADMIN_DASHBOARD_SELECT,
+        })
+      : await this.prisma.dashboard.findUnique({
+          where: { widgetId: trimmed },
+          select: ADMIN_DASHBOARD_SELECT,
+        });
+
+    if (!record) {
+      throw new NotFoundException(
+        `Dashboard widget '${trimmed}' was not found.`,
+      );
+    }
+
+    return record;
+  }
+
+  /**
    * Formats a dashboard row into the consistent admin widget structure.
    */
   private formatAdminWidget(record: any): DashboardAdminWidget {
     return {
+      id: record.id ?? null,
       widget_id: String(record.widgetId ?? ''),
-      widget_master_id: record.widget_master_id ?? null,
-      widget_code: record.widget_master?.widget_code ?? null,
       widget_name: String(record.widgetName ?? ''),
       module: String(record.module ?? ''),
       category_id: String(record.categoryId ?? ''),
@@ -168,14 +216,13 @@ export class DashboardService {
     const effective_to = effectiveToIso === PERPETUAL_EXPIRY_ISO ? '' : effectiveToIso;
 
     return {
+      id: record.id ?? null,
       widget_id: String(record.widgetId ?? record.widget_id ?? ''),
       widget_name: String(record.widgetName ?? record.widget_name ?? ''),
-      widget_redirect_to: String(record.widgetRedirectTo ?? record.widget_redirect_to ?? ''),
       placement: String(record.placement ?? DEFAULT_PLACEMENT),
       sequence: record.sequence !== null && record.sequence !== undefined ? Number(record.sequence) : 0,
       territory: String(record.territory ?? '56'),
       items: storedItems,
-      product_id: String(record.productId ?? record.product_id ?? ''),
       category_id: String(record.categoryId ?? record.category_id ?? ''),
       warehouse_id: String(
         record.darkhouseId ??
@@ -184,8 +231,6 @@ export class DashboardService {
           record.warehouse_id ??
           '',
       ),
-      redirect_category_id: String(record.redirectCategoryId ?? record.redirect_category_id ?? ''),
-      redirect_product_id: String(record.redirectProductId ?? record.redirect_product_id ?? ''),
       effective_from: effectiveFromIso,
       effective_to,
       status: record.status !== undefined ? Boolean(record.status) : true,
@@ -302,13 +347,12 @@ export class DashboardService {
 
       const records = await this.prisma.dashboard.findMany({
         where,
-        include: {
-          widget_master: {
-            select: {
-              widget_code: true,
-              required_data: true,
-            },
-          },
+        select: {
+          widgetId: true,
+          widgetName: true,
+          sequence: true,
+          territory: true,
+          items: true,
         },
         orderBy: [{ sequence: 'asc' }, { widgetId: 'asc' }],
       });
@@ -418,7 +462,6 @@ export class DashboardService {
         data: {
           widgetId: generatedId,
           widgetName: dto.widgetName,
-          widget_master_id: validated.master.widget_id,
           module: dto.module,
           categoryId: dto.categoryId,
           darkhouseId: validated.darkhouseId,
@@ -432,9 +475,7 @@ export class DashboardService {
           createdBy: actor,
           updatedBy: actor,
         },
-        include: {
-          widget_master: { select: { widget_code: true } },
-        },
+        select: ADMIN_DASHBOARD_SELECT,
       });
     });
 
@@ -454,6 +495,7 @@ export class DashboardService {
 
     const existing = await this.prisma.dashboard.findUnique({
       where: { widgetId },
+      select: { widgetId: true },
     });
 
     if (existing) {
@@ -469,16 +511,12 @@ export class DashboardService {
       data: {
         widgetId,
         widgetName: (dto.widget_name || (dto as any).Widget_name || '').trim(),
-        widgetRedirectTo: (dto.widget_redirect_to ?? (dto as any).Redirected_to)?.trim() || '',
         placement: normalizePlacement(dto.placement ?? (dto as any).Placement) || DEFAULT_PLACEMENT,
         sequence: dto.sequence !== undefined && dto.sequence !== null ? Number(dto.sequence) : 0,
         territory: (dto.territory ?? (dto as any).Territory)?.trim() || '56',
         items: processedItems,
-        productId: (dto.product_id ?? (dto as any).Product_Id)?.trim() || '',
         categoryId: rawCategoryId,
         darkhouseId: (dto.darkhouse_id ?? dto.warehouse_id)?.trim() || '',
-        redirectCategoryId: dto.redirect_category_id?.trim() || '',
-        redirectProductId: dto.redirect_product_id?.trim() || '',
         effectiveFrom: dto.effective_from ? new Date(dto.effective_from) : new Date(),
         effectiveTo: dto.effective_to ? new Date(dto.effective_to) : PERPETUAL_EXPIRY_DATE,
         status: dto.status !== undefined ? Boolean(dto.status) : true,
@@ -486,6 +524,7 @@ export class DashboardService {
         createdBy: dto.created_by?.trim() || 'admin1',
         updatedBy: dto.updated_by?.trim() || 'admin1',
       },
+      select: ADMIN_DASHBOARD_SELECT,
     });
 
     this.cacheService.clearAll();
@@ -536,6 +575,7 @@ export class DashboardService {
       this.prisma.dashboard.count({ where }),
       this.prisma.dashboard.findMany({
         where,
+        select: ADMIN_DASHBOARD_SELECT,
         skip,
         take: limit,
         orderBy: [
@@ -556,19 +596,10 @@ export class DashboardService {
   }
 
   /**
-   * Retrieves a single dashboard widget by widget_id.
+   * Retrieves a single dashboard widget by UUID `id` or `widget_id`.
    */
-  async findWidgetById(widgetId: string): Promise<DashboardResponse> {
-    const trimmedId = widgetId.trim();
-    const record = await this.prisma.dashboard.findUnique({
-      where: { widgetId: trimmedId },
-    });
-
-    if (!record) {
-      throw new NotFoundException(
-        `Dashboard widget with widget_id '${trimmedId}' was not found.`,
-      );
-    }
+  async findWidgetById(identifier: string): Promise<DashboardResponse> {
+    const record = await this.resolveExistingRow(identifier);
 
     return {
       success: true,
@@ -598,9 +629,7 @@ export class DashboardService {
 
     const records = await this.prisma.dashboard.findMany({
       where,
-      include: {
-        widget_master: { select: { widget_code: true } },
-      },
+      select: ADMIN_DASHBOARD_SELECT,
       orderBy: [{ sequence: 'asc' }, { widgetId: 'asc' }],
     });
 
@@ -613,23 +642,15 @@ export class DashboardService {
 
   /**
    * Updates an existing dashboard widget using dynamic widget_master validation.
-   * Never changes created_by or created_at. Recalculates sequence only if category, module, or darkhouse changed.
+   * Accepts either UUID `id` or `widget_id`. Never changes created_by or created_at.
+   * Recalculates sequence only if category, module, or darkhouse changed.
    */
   async updateDynamicWidget(
-    widgetId: string,
+    identifier: string,
     dto: DynamicUpdateDashboardDto,
     adminEmail: string,
   ): Promise<DashboardAdminWidgetResponse> {
-    const trimmedId = widgetId.trim();
-    const existing = await this.prisma.dashboard.findUnique({
-      where: { widgetId: trimmedId },
-    });
-
-    if (!existing) {
-      throw new NotFoundException(
-        `Dashboard widget with widget_id '${trimmedId}' was not found.`,
-      );
-    }
+    const existing = await this.resolveExistingRow(identifier);
 
     const validated = await this.validateDynamicWidgetPayload(dto);
     const actor = (adminEmail || 'ADMIN').trim() || 'ADMIN';
@@ -644,10 +665,9 @@ export class DashboardService {
         : existing.sequence;
 
       return tx.dashboard.update({
-        where: { widgetId: trimmedId },
+        where: { widgetId: existing.widgetId },
         data: {
           widgetName: dto.widgetName,
-          widget_master_id: validated.master.widget_id,
           module: dto.module,
           categoryId: dto.categoryId,
           darkhouseId: validated.darkhouseId,
@@ -660,9 +680,7 @@ export class DashboardService {
           status: dto.status,
           updatedBy: actor,
         },
-        include: {
-          widget_master: { select: { widget_code: true } },
-        },
+        select: ADMIN_DASHBOARD_SELECT,
       });
     });
 
@@ -675,34 +693,23 @@ export class DashboardService {
   }
 
   /**
-   * Enables or disables a dashboard widget by widget_id.
+   * Enables or disables a dashboard widget by UUID `id` or `widget_id`.
    */
   async updateWidgetStatus(
-    widgetId: string,
+    identifier: string,
     status: boolean,
     adminEmail: string,
   ): Promise<DashboardAdminWidgetResponse> {
-    const trimmedId = widgetId.trim();
-    const existing = await this.prisma.dashboard.findUnique({
-      where: { widgetId: trimmedId },
-    });
-
-    if (!existing) {
-      throw new NotFoundException(
-        `Dashboard widget with widget_id '${trimmedId}' was not found.`,
-      );
-    }
+    const existing = await this.resolveExistingRow(identifier);
 
     const actor = (adminEmail || 'ADMIN').trim() || 'ADMIN';
     const updated = await this.prisma.dashboard.update({
-      where: { widgetId: trimmedId },
+      where: { widgetId: existing.widgetId },
       data: {
         status,
         updatedBy: actor,
       },
-      include: {
-        widget_master: { select: { widget_code: true } },
-      },
+      select: ADMIN_DASHBOARD_SELECT,
     });
 
     this.cacheService.clearAll();
@@ -714,30 +721,18 @@ export class DashboardService {
   }
 
   /**
-   * Updates an existing dashboard widget by widget_id (legacy flow).
+   * Updates an existing dashboard widget by UUID `id` or `widget_id` (legacy flow).
    */
   async updateWidget(
-    widgetId: string,
+    identifier: string,
     dto: UpdateDashboardDto,
   ): Promise<DashboardResponse> {
-    const trimmedId = widgetId.trim();
-    const existing = await this.prisma.dashboard.findUnique({
-      where: { widgetId: trimmedId },
-    });
-
-    if (!existing) {
-      throw new NotFoundException(
-        `Dashboard widget with widget_id '${trimmedId}' was not found.`,
-      );
-    }
+    const existing = await this.resolveExistingRow(identifier);
 
     const updateData: any = {};
 
     if (dto.widget_name !== undefined || (dto as any).Widget_name !== undefined) {
       updateData.widgetName = (dto.widget_name ?? (dto as any).Widget_name)?.trim() || existing.widgetName;
-    }
-    if (dto.widget_redirect_to !== undefined || (dto as any).Redirected_to !== undefined) {
-      updateData.widgetRedirectTo = (dto.widget_redirect_to ?? (dto as any).Redirected_to)?.trim() || '';
     }
     if (dto.placement !== undefined || (dto as any).Placement !== undefined) {
       updateData.placement = normalizePlacement(dto.placement ?? (dto as any).Placement) || existing.placement;
@@ -752,21 +747,12 @@ export class DashboardService {
     if (dto.items !== undefined || (dto as any).Items !== undefined) {
       updateData.items = Array.isArray(dto.items) ? dto.items : [];
     }
-    if (dto.product_id !== undefined || (dto as any).Product_Id !== undefined) {
-      updateData.productId = (dto.product_id ?? (dto as any).Product_Id)?.trim() || '';
-    }
     if (dto.category_id !== undefined || (dto as any).Category_Id !== undefined) {
       updateData.categoryId = (dto.category_id ?? (dto as any).Category_Id)?.trim() || '';
     }
     const rawDarkhouse = dto.darkhouse_id !== undefined ? dto.darkhouse_id : dto.warehouse_id;
     if (rawDarkhouse !== undefined) {
       updateData.darkhouseId = rawDarkhouse?.trim() || '';
-    }
-    if (dto.redirect_category_id !== undefined) {
-      updateData.redirectCategoryId = dto.redirect_category_id?.trim() || '';
-    }
-    if (dto.redirect_product_id !== undefined) {
-      updateData.redirectProductId = dto.redirect_product_id?.trim() || '';
     }
     if (dto.effective_from !== undefined) {
       updateData.effectiveFrom = dto.effective_from ? new Date(dto.effective_from) : existing.effectiveFrom;
@@ -785,8 +771,9 @@ export class DashboardService {
     }
 
     const updated = await this.prisma.dashboard.update({
-      where: { widgetId: trimmedId },
+      where: { widgetId: existing.widgetId },
       data: updateData,
+      select: ADMIN_DASHBOARD_SELECT,
     });
 
     this.cacheService.clearAll();
@@ -798,29 +785,21 @@ export class DashboardService {
   }
 
   /**
-   * Deletes a dashboard widget by widget_id.
+   * Deletes a dashboard widget by UUID `id` or `widget_id`.
    */
-  async deleteWidget(widgetId: string): Promise<{ success: boolean; message: string }> {
-    const trimmedId = widgetId.trim();
-    const existing = await this.prisma.dashboard.findUnique({
-      where: { widgetId: trimmedId },
-    });
-
-    if (!existing) {
-      throw new NotFoundException(
-        `Dashboard widget with widget_id '${trimmedId}' was not found.`,
-      );
-    }
+  async deleteWidget(identifier: string): Promise<{ success: boolean; message: string }> {
+    const existing = await this.resolveExistingRow(identifier);
 
     await this.prisma.dashboard.delete({
-      where: { widgetId: trimmedId },
+      where: { widgetId: existing.widgetId },
+      select: { widgetId: true },
     });
 
     this.cacheService.clearAll();
 
     return {
       success: true,
-      message: `Dashboard widget with widget_id '${trimmedId}' was deleted successfully.`,
+      message: `Dashboard widget '${identifier.trim()}' was deleted successfully.`,
     };
   }
 
@@ -837,14 +816,14 @@ export class DashboardService {
       try {
         await this.prisma.$executeRaw`
           INSERT INTO dashboard (
-            widget_id, widget_name, widget_redirect_to, placement, sequence,
-            territory, items, product_id, category_id, darkhouse_id,
-            redirect_category_id, redirect_product_id, effective_from, effective_to,
+            widget_id, widget_name, placement, sequence,
+            territory, items, category_id, darkhouse_id,
+            effective_from, effective_to,
             status, module, created_by, updated_by
           ) VALUES (
-            ${r.widget_id}, ${r.widget_name}, ${r.widget_redirect_to}, ${r.placement}, ${r.sequence},
-            ${r.territory}, ${JSON.stringify(r.items)}::jsonb, ${r.product_id}, ${r.category_id}, ${r.darkhouse_id},
-            ${r.redirect_category_id}, ${r.redirect_product_id}, ${new Date(r.effective_from)}, ${new Date(r.effective_to)},
+            ${r.widget_id}, ${r.widget_name}, ${r.placement}, ${r.sequence},
+            ${r.territory}, ${JSON.stringify(r.items)}::jsonb, ${r.category_id}, ${r.darkhouse_id},
+            ${new Date(r.effective_from)}, ${new Date(r.effective_to)},
             ${r.status}, ${r.module}, ${r.created_by}, ${r.updated_by}
           )
           ON CONFLICT (widget_id) DO NOTHING;
