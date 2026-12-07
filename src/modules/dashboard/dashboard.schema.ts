@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, Injectable, PipeTransform } from '@nestjs/common';
 import {
   DEFAULT_PLACEMENT,
   normalizePlacement,
@@ -8,6 +8,7 @@ import {
   type IndianStateCode,
   PAGINATION_DEFAULTS,
 } from './dashboard.config';
+import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 
 /**
  * Items validator: accepts a JSON array (PostgreSQL JSONB), or a JSON string parsed into an array.
@@ -478,3 +479,188 @@ export type CustomerDashboardQueryInput = z.infer<typeof customerDashboardQueryS
  */
 export const dashboardQuerySchema = customerDashboardQuerySchema;
 export type DashboardQueryInput = CustomerDashboardQueryInput;
+
+/**
+ * Formats Zod path segments using bracket notation for array indexes (e.g. "items[0].title").
+ */
+export function formatZodPath(path: PropertyKey[]): string {
+  if (!path || path.length === 0) return 'root';
+  return path.reduce<string>((acc, part) => {
+    if (typeof part === 'number') {
+      return `${acc}[${part}]`;
+    }
+    const key = String(part);
+    return acc ? `${acc}.${key}` : key;
+  }, '');
+}
+
+/**
+ * Validation pipe returning { success: false, message, errors: [{ path, message }] }.
+ */
+@Injectable()
+export class DashboardZodValidationPipe implements PipeTransform {
+  constructor(private readonly schema: z.ZodTypeAny) {}
+
+  transform(value: unknown) {
+    const result = this.schema.safeParse(value);
+    if (!result.success) {
+      throw new BadRequestException({
+        success: false,
+        message: 'Validation failed',
+        errors: result.error.issues.map((issue) => ({
+          path: formatZodPath(issue.path),
+          message: issue.message,
+        })),
+      });
+    }
+    return result.data;
+  }
+}
+
+const requiredDateSchema = (fieldLabel: string) =>
+  z.preprocess(
+    (val) => {
+      if (val instanceof Date) return val;
+      if (typeof val === 'string' && val.trim().length > 0) {
+        const parsed = new Date(val.trim());
+        return Number.isNaN(parsed.getTime()) ? val : parsed;
+      }
+      return val;
+    },
+    z.date({ error: `${fieldLabel} must be a valid date` }),
+  );
+
+const requiredStrictBooleanSchema = (fieldLabel: string) =>
+  z.preprocess((val) => {
+    if (typeof val === 'boolean') return val;
+    if (typeof val === 'string') {
+      const lower = val.trim().toLowerCase();
+      if (lower === 'true') return true;
+      if (lower === 'false') return false;
+    }
+    return val;
+  }, z.boolean({ error: `${fieldLabel} is required and must be a boolean` }));
+
+/**
+ * Schema for new dynamic widget creation/update using widgetMasterId.
+ */
+export const dynamicDashboardBodySchema = z
+  .object({
+    widgetMasterId: z.string({ error: 'widgetMasterId is required' }).trim().min(1, 'widgetMasterId is required'),
+    widgetName: z
+      .string({ error: 'widgetName is required' })
+      .trim()
+      .min(1, 'widgetName is required')
+      .max(50, 'widgetName must be at most 50 characters'),
+    module: z
+      .string({ error: 'module is required' })
+      .trim()
+      .transform((v) => v.toUpperCase())
+      .refine((v) => v === 'HAATZA' || v === 'LITE', {
+        message: "module must be 'HAATZA' or 'LITE'",
+      }),
+    categoryId: z.string({ error: 'categoryId is required' }).trim().min(1, 'categoryId is required'),
+    darkhouseId: z.string().trim().optional().nullable(),
+    placement: z
+      .string({ error: 'placement is required' })
+      .transform((v) => normalizePlacement(v))
+      .refine((v) => v === 'DESKTOP' || v === 'mobile_app', {
+        message: "placement must be 'DESKTOP' or 'mobile_app'",
+      }),
+    territory: z.string().trim().optional().nullable(),
+    effectiveFrom: requiredDateSchema('effectiveFrom'),
+    effectiveTo: requiredDateSchema('effectiveTo'),
+    status: requiredStrictBooleanSchema('status'),
+    items: z.array(z.any(), { error: 'items must be an array' }),
+  })
+  .superRefine((data, ctx) => {
+    if (data.effectiveTo.getTime() <= data.effectiveFrom.getTime()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['effectiveTo'],
+        message: 'effectiveTo must be later than effectiveFrom',
+      });
+    }
+    if (data.module === 'LITE' && (!data.darkhouseId || data.darkhouseId.trim().length === 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['darkhouseId'],
+        message: 'darkhouseId is required for LITE module',
+      });
+    }
+  })
+  .transform((data) => ({
+    widgetMasterId: data.widgetMasterId,
+    widgetName: data.widgetName,
+    module: data.module as 'HAATZA' | 'LITE',
+    categoryId: data.categoryId,
+    darkhouseId: data.module === 'LITE' ? (data.darkhouseId || '').trim() : '',
+    placement: data.placement as 'DESKTOP' | 'mobile_app',
+    territory: data.territory && data.territory.trim().length > 0 ? data.territory.trim() : 'ALL',
+    effectiveFrom: data.effectiveFrom,
+    effectiveTo: data.effectiveTo,
+    status: data.status,
+    items: data.items,
+  }));
+
+export const updateDashboardStatusSchema = z.object({
+  status: requiredStrictBooleanSchema('status'),
+});
+
+export const adminDashboardQuerySchema = z
+  .object({
+    category_id: z.string().trim().optional(),
+    categoryId: z.string().trim().optional(),
+    module: z.string().trim().optional(),
+    darkhouse_id: z.string().trim().optional(),
+    darkhouseId: z.string().trim().optional(),
+    placement: z.string().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.module && data.module.trim().length > 0) {
+      const upper = data.module.trim().toUpperCase();
+      if (upper !== 'HAATZA' && upper !== 'LITE') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['module'],
+          message: "module must be 'HAATZA' or 'LITE'",
+        });
+      }
+    }
+  })
+  .transform((data) => {
+    const category = (data.category_id || data.categoryId || '').trim();
+    const darkhouse = (data.darkhouse_id || data.darkhouseId || '').trim();
+    const mod = data.module && data.module.trim().length > 0
+      ? (data.module.trim().toUpperCase() as 'HAATZA' | 'LITE')
+      : undefined;
+    const plc = data.placement ? normalizePlacement(data.placement) : '';
+    return {
+      category_id: category || undefined,
+      module: mod,
+      darkhouse_id: darkhouse || undefined,
+      placement: plc || undefined,
+    };
+  });
+
+/**
+ * Dual-mode body pipe for POST /dashboard and PUT /dashboard/:id:
+ * - Uses the dynamic widget_master schema if widgetMasterId is present in the body.
+ * - Falls back to the legacy schema unchanged otherwise.
+ */
+@Injectable()
+export class DualDashboardBodyPipe implements PipeTransform {
+  private readonly dynamicPipe = new DashboardZodValidationPipe(dynamicDashboardBodySchema);
+  private readonly legacyPipe: ZodValidationPipe;
+
+  constructor(legacySchema: z.ZodTypeAny) {
+    this.legacyPipe = new ZodValidationPipe(legacySchema);
+  }
+
+  transform(value: unknown) {
+    if (value && typeof value === 'object' && 'widgetMasterId' in value) {
+      return this.dynamicPipe.transform(value);
+    }
+    return this.legacyPipe.transform(value);
+  }
+}

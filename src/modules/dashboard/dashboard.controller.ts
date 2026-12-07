@@ -21,11 +21,18 @@ import type { Request } from 'express';
 import * as crypto from 'crypto';
 import { DashboardService } from './dashboard.service';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
-import { AdminAuthGuard } from '../../common/guards/admin-auth.guard';
+import {
+  AdminAuthGuard,
+  type AuthenticatedAdminRequest,
+} from '../../common/guards/admin-auth.guard';
 import {
   createDashboardSchema,
   updateDashboardSchema,
   customerDashboardQuerySchema,
+  DualDashboardBodyPipe,
+  DashboardZodValidationPipe,
+  updateDashboardStatusSchema,
+  adminDashboardQuerySchema,
   type CustomerDashboardQueryInput,
 } from './dashboard.schema';
 import type {
@@ -34,6 +41,12 @@ import type {
   DashboardResponse,
   DashboardListResponse,
   CustomerDashboardResponse,
+  DynamicCreateDashboardDto,
+  DynamicUpdateDashboardDto,
+  DashboardAdminWidgetResponse,
+  DashboardAdminListResponse,
+  UpdateDashboardStatusDto,
+  DashboardAdminQueryDto,
 } from './dashboard.types';
 
 @Controller(['api/dashboard', 'dashboard'])
@@ -112,15 +125,22 @@ export class DashboardController {
 
   /**
    * Creates a new dashboard widget.
+   * Supports both the new dynamic widget_master flow (when widgetMasterId is sent)
+   * and the legacy flow (when widgetMasterId is absent).
    * Method: POST /api/dashboard
    */
   @UseGuards(AdminAuthGuard)
   @Post()
   @HttpCode(HttpStatus.CREATED)
   async createWidget(
-    @Body(new ZodValidationPipe(createDashboardSchema)) dto: CreateDashboardDto,
-  ): Promise<DashboardResponse> {
-    return this.dashboardService.createWidget(dto);
+    @Body(new DualDashboardBodyPipe(createDashboardSchema))
+    dto: DynamicCreateDashboardDto | CreateDashboardDto,
+    @Req() req: AuthenticatedAdminRequest,
+  ): Promise<DashboardAdminWidgetResponse | DashboardResponse> {
+    if ('widgetMasterId' in dto && dto.widgetMasterId) {
+      return this.dashboardService.createDynamicWidget(dto, req.adminEmail || 'ADMIN');
+    }
+    return this.dashboardService.createWidget(dto as CreateDashboardDto);
   }
 
   /**
@@ -173,6 +193,20 @@ export class DashboardController {
   }
 
   /**
+   * Admin list endpoint: returns all widgets (any status, any date range, old + new rows) sorted by sequence ASC.
+   * Declared before :id so '/dashboard/admin' is never captured as an ':id' param.
+   * Method: GET /api/dashboard/admin
+   */
+  @UseGuards(AdminAuthGuard)
+  @Get('admin')
+  async listAdminWidgets(
+    @Query(new DashboardZodValidationPipe(adminDashboardQuerySchema))
+    query: DashboardAdminQueryDto,
+  ): Promise<DashboardAdminListResponse> {
+    return this.dashboardService.listAdminWidgets(query);
+  }
+
+  /**
    * Retrieves a single dashboard widget by widget_id.
    * Method: GET /api/dashboard/:id
    */
@@ -186,19 +220,46 @@ export class DashboardController {
 
   /**
    * Updates an existing dashboard widget completely.
+   * Supports dynamic widget_master validation when widgetMasterId is sent,
+   * and legacy updates otherwise.
    * Method: PUT /api/dashboard/:id
    */
   @UseGuards(AdminAuthGuard)
   @Put(':id')
   async updateWidget(
     @Param('id') id: string,
-    @Body(new ZodValidationPipe(updateDashboardSchema)) dto: UpdateDashboardDto,
-  ): Promise<DashboardResponse> {
-    return this.dashboardService.updateWidget(id, dto);
+    @Body(new DualDashboardBodyPipe(updateDashboardSchema))
+    dto: DynamicUpdateDashboardDto | UpdateDashboardDto,
+    @Req() req: AuthenticatedAdminRequest,
+  ): Promise<DashboardAdminWidgetResponse | DashboardResponse> {
+    if ('widgetMasterId' in dto && dto.widgetMasterId) {
+      return this.dashboardService.updateDynamicWidget(id, dto, req.adminEmail || 'ADMIN');
+    }
+    return this.dashboardService.updateWidget(id, dto as UpdateDashboardDto);
   }
 
   /**
-   * Updates an existing dashboard widget partially.
+   * Enables or disables a dashboard widget by widget_id.
+   * Declared before PATCH :id.
+   * Method: PATCH /api/dashboard/:id/status
+   */
+  @UseGuards(AdminAuthGuard)
+  @Patch(':id/status')
+  async updateWidgetStatus(
+    @Param('id') id: string,
+    @Body(new DashboardZodValidationPipe(updateDashboardStatusSchema))
+    dto: UpdateDashboardStatusDto,
+    @Req() req: AuthenticatedAdminRequest,
+  ): Promise<DashboardAdminWidgetResponse> {
+    return this.dashboardService.updateWidgetStatus(
+      id,
+      dto.status,
+      req.adminEmail || 'ADMIN',
+    );
+  }
+
+  /**
+   * Updates an existing dashboard widget partially (legacy flow).
    * Method: PATCH /api/dashboard/:id
    */
   @UseGuards(AdminAuthGuard)

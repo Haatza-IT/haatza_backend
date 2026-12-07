@@ -40,11 +40,13 @@ export interface WidgetPagination {
 
 export interface CleanDashboardWidget {
   widget_id: string;
+  widget_code?: string;
   widget_name: string;
   sequence: number;
   widget_redirect_to: string;
   redirect_category_id: string;
   redirect_product_id: string;
+  section?: Record<string, any>;
   items: any[];
   pagination?: WidgetPagination;
 }
@@ -149,4 +151,59 @@ export interface DashboardListResponse {
   success: boolean;
   count: number;
   data: DashboardWidget[];
+}
+
+export interface DynamicCreateDashboardDto {
+  widgetMasterId: string;
+  widgetName: string;
+  module: 'HAATZA' | 'LITE';
+  categoryId: string;
+  darkhouseId?: string;
+  placement: 'DESKTOP' | 'mobile_app';
+  territory?: string;
+  effectiveFrom: Date;
+  effectiveTo: Date;
+  status: boolean;
+  items: unknown[];
+}
+
+export type DynamicUpdateDashboardDto = DynamicCreateDashboardDto;
+
+export interface UpdateDashboardStatusDto {
+  status: boolean;
+}
+
+export interface DashboardAdminQueryDto {
+  category_id?: string;
+  module?: 'HAATZA' | 'LITE';
+  darkhouse_id?: string;
+  placement?: string;
+}
+
+export interface DashboardAdminWidget {
+  widget_id: string;
+  widget_master_id: string | null;
+  widget_code: string | null;
+  widget_name: string;
+  module: string;
+  category_id: string;
+  darkhouse_id: string;
+  placement: string;
+  territory: string;
+  sequence: number;
+  effective_from: string;
+  effective_to: string;
+  status: boolean;
+  items: any[];
+}
+
+export interface DashboardAdminWidgetResponse {
+  success: boolean;
+  data: DashboardAdminWidget;
+}
+
+export interface DashboardAdminListResponse {
+  success: boolean;
+  count: number;
+  data: DashboardAdminWidget[];
 }

@@ -13,6 +13,9 @@ import { MemberAuthModule } from './modules/member-auth/member-auth.module';
 import { HealthModule } from './modules/health/health.module';
 import { NestAreasModule } from './modules/nest-areas/nest-areas.module';
 import { CategoryHeaderModule } from './category-header/category-header.module';
+import { AppBarCategoriesModule } from './modules/app-bar-categories/app-bar-categories.module';
+import { DarkhousesModule } from './modules/darkhouses/darkhouses.module';
+import { WidgetMasterModule } from './modules/widget-master/widget-master.module';
 
 @Module({
   imports: [
@@ -37,6 +40,9 @@ import { CategoryHeaderModule } from './category-header/category-header.module';
     HealthModule,
     NestAreasModule,
     CategoryHeaderModule,
+    AppBarCategoriesModule,
+    DarkhousesModule,
+    WidgetMasterModule,
   ],
   providers: [
     {

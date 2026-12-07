@@ -3,6 +3,7 @@ import {
   FIELD_DEFAULTS,
   WidgetItemType,
 } from './dashboard.config';
+import { extractSectionAndWhitelistItems } from './dashboard.items-validator';
 import type {
   CleanDashboardWidget,
   CustomerDashboardResponse,
@@ -172,6 +173,27 @@ export function formatCleanWidget(raw: any): CleanDashboardWidget {
     raw.redirect_product_id ?? raw.redirectProductId,
     FIELD_DEFAULTS.WIDGET.redirect_product_id,
   );
+
+  // New dynamic widget row (has widget_master_id):
+  // Add widget_code and section, return items without _section whitelisted by required_data
+  if (raw.widget_master_id && raw.widget_master) {
+    const { section, items } = extractSectionAndWhitelistItems(
+      raw.items,
+      raw.widget_master.required_data,
+    );
+
+    return {
+      widget_id: widgetId,
+      widget_code: normalizeString(raw.widget_master.widget_code, ''),
+      widget_name: widgetName,
+      sequence,
+      widget_redirect_to: widgetRedirectTo,
+      redirect_category_id: redirectCategoryId,
+      redirect_product_id: redirectProductId,
+      section,
+      items,
+    };
+  }
 
   const rawItems = Array.isArray(raw.items) ? raw.items : [];
   const itemType = getWidgetItemType(widgetName);

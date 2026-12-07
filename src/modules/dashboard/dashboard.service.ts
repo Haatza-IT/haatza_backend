@@ -6,11 +6,14 @@ import {
   Inject,
   Logger,
 } from '@nestjs/common';
+import * as crypto from 'crypto';
+import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { DashboardCacheService } from './dashboard-cache.service';
 import { formatDashboardResponse } from './dashboard-formatter.util';
 import { DEFAULT_PLACEMENT, normalizePlacement, isIndianStateCode } from './dashboard.config';
 import { validatePaginationParams } from './dashboard.schema';
+import { validateAndSanitizeWidgetItems } from './dashboard.items-validator';
 import { sanitizeNulls } from '../../common/utils/null-sanitizer.util';
 import type {
   CreateDashboardDto,
@@ -20,10 +23,18 @@ import type {
   DashboardListResponse,
   DashboardWidget,
   CustomerDashboardResponse,
+  DynamicCreateDashboardDto,
+  DynamicUpdateDashboardDto,
+  DashboardAdminWidget,
+  DashboardAdminWidgetResponse,
+  DashboardAdminListResponse,
+  DashboardAdminQueryDto,
 } from './dashboard.types';
 
 export const PERPETUAL_EXPIRY_ISO = '2099-12-31T23:59:59.000Z';
 export const PERPETUAL_EXPIRY_DATE = new Date(PERPETUAL_EXPIRY_ISO);
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class DashboardService {
@@ -35,6 +46,118 @@ export class DashboardService {
     @Inject(DashboardCacheService)
     private readonly cacheService: DashboardCacheService,
   ) {}
+
+  /**
+   * Formats a dashboard row into the consistent admin widget structure.
+   */
+  private formatAdminWidget(record: any): DashboardAdminWidget {
+    return {
+      widget_id: String(record.widgetId ?? ''),
+      widget_master_id: record.widget_master_id ?? null,
+      widget_code: record.widget_master?.widget_code ?? null,
+      widget_name: String(record.widgetName ?? ''),
+      module: String(record.module ?? ''),
+      category_id: String(record.categoryId ?? ''),
+      darkhouse_id: String(record.darkhouseId ?? ''),
+      placement: String(record.placement ?? ''),
+      territory: String(record.territory ?? 'ALL'),
+      sequence: Number(record.sequence ?? 0),
+      effective_from: record.effectiveFrom ? new Date(record.effectiveFrom).toISOString() : '',
+      effective_to: record.effectiveTo ? new Date(record.effectiveTo).toISOString() : '',
+      status: Boolean(record.status),
+      items: Array.isArray(record.items) ? sanitizeNulls(record.items) : [],
+    };
+  }
+
+  /**
+   * Shared validation for dynamic widget creation and update:
+   * - Loads widget_master and checks status = true
+   * - Validates darkhouse against darkhouse_master for LITE (forces '' for HAATZA)
+   * - Validates category_id against app_bar_categories for same module (+ darkhouse_id for LITE)
+   * - Validates and whitelists items against widget_master.required_data
+   */
+  private async validateDynamicWidgetPayload(dto: DynamicCreateDashboardDto) {
+    const master = await this.prisma.widget_master.findUnique({
+      where: { widget_id: dto.widgetMasterId },
+    });
+
+    if (!master || !master.status) {
+      throw new BadRequestException({
+        success: false,
+        message: 'Validation failed',
+        errors: [{ path: 'widgetMasterId', message: 'Invalid or inactive widgetMasterId' }],
+      });
+    }
+
+    let darkhouseId = '';
+    if (dto.module === 'LITE') {
+      const requestedDh = (dto.darkhouseId || '').trim();
+      if (!requestedDh) {
+        throw new BadRequestException({
+          success: false,
+          message: 'Validation failed',
+          errors: [{ path: 'darkhouseId', message: 'darkhouseId is required for LITE module' }],
+        });
+      }
+      const dh = await this.prisma.darkhouse_master.findUnique({
+        where: { darkhouse_id: requestedDh },
+        select: { darkhouse_id: true, status: true },
+      });
+      if (!dh || !dh.status) {
+        throw new BadRequestException({
+          success: false,
+          message: 'Validation failed',
+          errors: [{ path: 'darkhouseId', message: 'Invalid darkhouseId' }],
+        });
+      }
+      darkhouseId = dh.darkhouse_id;
+    }
+
+    if (!UUID_REGEX.test(dto.categoryId)) {
+      throw new BadRequestException({
+        success: false,
+        message: 'Validation failed',
+        errors: [{ path: 'categoryId', message: 'Invalid category' }],
+      });
+    }
+
+    const catWhere: any = {
+      category_id: dto.categoryId,
+      module: { equals: dto.module, mode: 'insensitive' },
+    };
+    if (dto.module === 'LITE') {
+      catWhere.darkhouse_id = darkhouseId;
+    }
+
+    const category = await this.prisma.app_bar_categories.findFirst({
+      where: catWhere,
+      select: { category_id: true },
+    });
+
+    if (!category) {
+      throw new BadRequestException({
+        success: false,
+        message: 'Validation failed',
+        errors: [{ path: 'categoryId', message: 'Invalid category' }],
+      });
+    }
+
+    const itemResult = validateAndSanitizeWidgetItems(dto.items, master.required_data);
+    if (!itemResult.valid) {
+      throw new BadRequestException({
+        success: false,
+        message: 'Validation failed',
+        errors: itemResult.errors,
+      });
+    }
+
+    return {
+      master,
+      darkhouseId,
+      territory: dto.territory || 'ALL',
+      sanitizedItems: itemResult.sanitizedItems,
+    };
+  }
 
   /**
    * Helper to format a database Dashboard record for Admin/CMS API responses.
@@ -181,6 +304,14 @@ export class DashboardService {
 
       const records = await this.prisma.dashboard.findMany({
         where,
+        include: {
+          widget_master: {
+            select: {
+              widget_code: true,
+              required_data: true,
+            },
+          },
+        },
         orderBy: [{ sequence: 'asc' }, { widgetId: 'asc' }],
       });
 
@@ -225,7 +356,100 @@ export class DashboardService {
   }
 
   /**
-   * Creates a new Dashboard widget.
+   * Acquires a PostgreSQL transaction-scoped advisory lock on (category_id, module, darkhouse_id)
+   * and returns the next sequence number (MAX(sequence) + 1, or 1 if none exist).
+   */
+  private async getNextSequenceWithLock(
+    tx: Prisma.TransactionClient,
+    categoryId: string,
+    module: string,
+    darkhouseId: string,
+  ): Promise<number> {
+    const lockKey = `${categoryId}|${module}|${darkhouseId}`;
+    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`);
+
+    const agg = await tx.dashboard.aggregate({
+      _max: { sequence: true },
+      where: {
+        categoryId,
+        module,
+        darkhouseId,
+      },
+    });
+    return (agg._max.sequence ?? 0) + 1;
+  }
+
+  /**
+   * Creates a new Dashboard widget using widget_master rules, transaction advisory lock for sequence,
+   * and random 16-char widget_id.
+   */
+  async createDynamicWidget(
+    dto: DynamicCreateDashboardDto,
+    adminEmail: string,
+  ): Promise<DashboardAdminWidgetResponse> {
+    const validated = await this.validateDynamicWidgetPayload(dto);
+    const actor = (adminEmail || 'ADMIN').trim() || 'ADMIN';
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const nextSequence = await this.getNextSequenceWithLock(
+        tx,
+        dto.categoryId,
+        dto.module,
+        validated.darkhouseId,
+      );
+
+      let generatedId = '';
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const candidate = crypto.randomBytes(8).toString('hex');
+        if (/^w0/i.test(candidate)) continue;
+        const existing = await tx.dashboard.findUnique({
+          where: { widgetId: candidate },
+          select: { widgetId: true },
+        });
+        if (!existing) {
+          generatedId = candidate;
+          break;
+        }
+      }
+
+      if (!generatedId) {
+        throw new ConflictException('Could not generate a unique widget_id. Please retry.');
+      }
+
+      return tx.dashboard.create({
+        data: {
+          widgetId: generatedId,
+          widgetName: dto.widgetName,
+          widget_master_id: validated.master.widget_id,
+          module: dto.module,
+          categoryId: dto.categoryId,
+          darkhouseId: validated.darkhouseId,
+          placement: dto.placement,
+          territory: validated.territory,
+          sequence: nextSequence,
+          items: validated.sanitizedItems as Prisma.InputJsonValue,
+          effectiveFrom: dto.effectiveFrom,
+          effectiveTo: dto.effectiveTo,
+          status: dto.status,
+          createdBy: actor,
+          updatedBy: actor,
+        },
+        include: {
+          widget_master: { select: { widget_code: true } },
+        },
+      });
+    });
+
+    this.cacheService.clearAll();
+
+    return {
+      success: true,
+      data: this.formatAdminWidget(created),
+    };
+  }
+
+  /**
+   * Creates a new Dashboard widget (legacy flow).
    */
   async createWidget(dto: CreateDashboardDto): Promise<DashboardResponse> {
     const widgetId = (dto.widget_id || (dto as any).Widget_id || '').trim();
@@ -355,7 +579,144 @@ export class DashboardService {
   }
 
   /**
-   * Updates an existing dashboard widget by widget_id.
+   * Admin list: returns ALL dashboard widgets (any status, any date range, old and new rows),
+   * sorted by sequence ASC, with optional category_id, module, darkhouse_id, placement filters.
+   */
+  async listAdminWidgets(query: DashboardAdminQueryDto): Promise<DashboardAdminListResponse> {
+    const where: any = {};
+
+    if (query.category_id) {
+      where.categoryId = { equals: query.category_id };
+    }
+    if (query.module) {
+      where.module = { equals: query.module, mode: 'insensitive' };
+    }
+    if (query.darkhouse_id) {
+      where.darkhouseId = { equals: query.darkhouse_id };
+    }
+    if (query.placement) {
+      where.placement = { equals: query.placement, mode: 'insensitive' };
+    }
+
+    const records = await this.prisma.dashboard.findMany({
+      where,
+      include: {
+        widget_master: { select: { widget_code: true } },
+      },
+      orderBy: [{ sequence: 'asc' }, { widgetId: 'asc' }],
+    });
+
+    return {
+      success: true,
+      count: records.length,
+      data: records.map((record) => this.formatAdminWidget(record)),
+    };
+  }
+
+  /**
+   * Updates an existing dashboard widget using dynamic widget_master validation.
+   * Never changes created_by or created_at. Recalculates sequence only if category, module, or darkhouse changed.
+   */
+  async updateDynamicWidget(
+    widgetId: string,
+    dto: DynamicUpdateDashboardDto,
+    adminEmail: string,
+  ): Promise<DashboardAdminWidgetResponse> {
+    const trimmedId = widgetId.trim();
+    const existing = await this.prisma.dashboard.findUnique({
+      where: { widgetId: trimmedId },
+    });
+
+    if (!existing) {
+      throw new NotFoundException(
+        `Dashboard widget with widget_id '${trimmedId}' was not found.`,
+      );
+    }
+
+    const validated = await this.validateDynamicWidgetPayload(dto);
+    const actor = (adminEmail || 'ADMIN').trim() || 'ADMIN';
+    const scopeChanged =
+      existing.categoryId !== dto.categoryId ||
+      existing.module.toUpperCase() !== dto.module ||
+      existing.darkhouseId !== validated.darkhouseId;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const nextSequence = scopeChanged
+        ? await this.getNextSequenceWithLock(tx, dto.categoryId, dto.module, validated.darkhouseId)
+        : existing.sequence;
+
+      return tx.dashboard.update({
+        where: { widgetId: trimmedId },
+        data: {
+          widgetName: dto.widgetName,
+          widget_master_id: validated.master.widget_id,
+          module: dto.module,
+          categoryId: dto.categoryId,
+          darkhouseId: validated.darkhouseId,
+          placement: dto.placement,
+          territory: validated.territory,
+          sequence: nextSequence,
+          items: validated.sanitizedItems as Prisma.InputJsonValue,
+          effectiveFrom: dto.effectiveFrom,
+          effectiveTo: dto.effectiveTo,
+          status: dto.status,
+          updatedBy: actor,
+        },
+        include: {
+          widget_master: { select: { widget_code: true } },
+        },
+      });
+    });
+
+    this.cacheService.clearAll();
+
+    return {
+      success: true,
+      data: this.formatAdminWidget(updated),
+    };
+  }
+
+  /**
+   * Enables or disables a dashboard widget by widget_id.
+   */
+  async updateWidgetStatus(
+    widgetId: string,
+    status: boolean,
+    adminEmail: string,
+  ): Promise<DashboardAdminWidgetResponse> {
+    const trimmedId = widgetId.trim();
+    const existing = await this.prisma.dashboard.findUnique({
+      where: { widgetId: trimmedId },
+    });
+
+    if (!existing) {
+      throw new NotFoundException(
+        `Dashboard widget with widget_id '${trimmedId}' was not found.`,
+      );
+    }
+
+    const actor = (adminEmail || 'ADMIN').trim() || 'ADMIN';
+    const updated = await this.prisma.dashboard.update({
+      where: { widgetId: trimmedId },
+      data: {
+        status,
+        updatedBy: actor,
+      },
+      include: {
+        widget_master: { select: { widget_code: true } },
+      },
+    });
+
+    this.cacheService.clearAll();
+
+    return {
+      success: true,
+      data: this.formatAdminWidget(updated),
+    };
+  }
+
+  /**
+   * Updates an existing dashboard widget by widget_id (legacy flow).
    */
   async updateWidget(
     widgetId: string,
