@@ -1,5 +1,4 @@
-import { Controller, Get, Inject, Param, UseGuards } from '@nestjs/common';
-import { AdminAuthGuard } from '../../common/guards/admin-auth.guard';
+import { Controller, Get, Inject, Param } from '@nestjs/common';
 import { WidgetMasterService } from './widget-master.service';
 import type {
   WidgetMasterDetailResponse,
@@ -7,7 +6,6 @@ import type {
 } from './widget-master.types';
 
 @Controller(['api/widget-master', 'widget-master'])
-@UseGuards(AdminAuthGuard)
 export class WidgetMasterController {
   constructor(
     @Inject(WidgetMasterService)

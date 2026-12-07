@@ -1,10 +1,8 @@
-import { Controller, Get, Inject, UseGuards } from '@nestjs/common';
-import { AdminAuthGuard } from '../../common/guards/admin-auth.guard';
+import { Controller, Get, Inject } from '@nestjs/common';
 import { DarkhousesService } from './darkhouses.service';
 import type { DarkhouseListResponse } from './darkhouses.types';
 
 @Controller(['api/darkhouses', 'darkhouses'])
-@UseGuards(AdminAuthGuard)
 export class DarkhousesController {
   constructor(
     @Inject(DarkhousesService)
