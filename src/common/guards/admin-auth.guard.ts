@@ -2,11 +2,14 @@ import {
   CanActivate,
   ExecutionContext,
   Injectable,
+  Inject,
   UnauthorizedException,
   ForbiddenException,
 } from '@nestjs/common';
 import { Request } from 'express';
 import * as crypto from 'crypto';
+import { PrismaService } from '../../database/prisma.service';
+import { AuthService } from '../../modules/auth/auth.service';
 
 export interface AuthenticatedAdminRequest extends Request {
   adminEmail?: string;
@@ -30,78 +33,6 @@ function timingSafeCompare(supplied: string, expected: string): boolean {
 }
 
 /**
- * Base64URL decode helper for verifying HS256 JWT tokens.
- */
-function base64UrlDecode(str: string): string {
-  let base64 = str.replace(/-/g, '+').replace(/_/g, '/');
-  while (base64.length % 4) {
-    base64 += '=';
-  }
-  return Buffer.from(base64, 'base64').toString('utf8');
-}
-
-/**
- * Verifies an HS256 JWT and returns its payload if valid; returns null if token is not a JWT.
- */
-function tryVerifyAdminJwt(token: string): { sub?: string; email?: string; role?: string } | null {
-  const parts = token.split('.');
-  if (parts.length !== 3) {
-    return null;
-  }
-
-  const secret =
-    (process.env.JWT_SECRET && process.env.JWT_SECRET.trim()) ||
-    'haatza_default_secure_jwt_secret_key_2026';
-
-  const [header, payload, signature] = parts;
-  const expectedSig = crypto
-    .createHmac('sha256', secret)
-    .update(`${header}.${payload}`)
-    .digest('base64')
-    .replace(/=/g, '')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_');
-
-  if (!timingSafeCompare(signature, expectedSig)) {
-    throw new ForbiddenException({
-      success: false,
-      message: 'Forbidden: Invalid admin token signature',
-      errors: [],
-    });
-  }
-
-  let decoded: { sub?: string; email?: string; role?: string; exp?: number };
-  try {
-    decoded = JSON.parse(base64UrlDecode(payload));
-  } catch {
-    throw new ForbiddenException({
-      success: false,
-      message: 'Forbidden: Malformed admin token payload',
-      errors: [],
-    });
-  }
-
-  const now = Math.floor(Date.now() / 1000);
-  if (decoded.exp && decoded.exp < now) {
-    throw new UnauthorizedException({
-      success: false,
-      message: 'Authentication failed: Admin token has expired',
-      errors: [],
-    });
-  }
-
-  if (decoded.role && decoded.role.toLowerCase() === 'member') {
-    throw new ForbiddenException({
-      success: false,
-      message: 'Forbidden: Insufficient permissions',
-      errors: [],
-    });
-  }
-
-  return decoded;
-}
-
-/**
  * Extracts a clean admin email from optional x-admin-email header.
  */
 function extractHeaderEmail(req: Request): string | undefined {
@@ -113,17 +44,34 @@ function extractHeaderEmail(req: Request): string | undefined {
 }
 
 /**
+ * Checks whether x-admin-key authentication is enabled (defaults to true unless ADMIN_KEY_ENABLED='false').
+ */
+function isAdminKeyEnabled(): boolean {
+  const raw = process.env.ADMIN_KEY_ENABLED;
+  if (raw === undefined || raw === null) return true;
+  return raw.trim().toLowerCase() !== 'false';
+}
+
+/**
  * NestJS Guard that secures administrative endpoints.
  * Supports:
- * - `x-admin-key: <ADMIN_API_KEY>` (optionally paired with `x-admin-email` or Bearer admin JWT)
- * - `Authorization: Bearer <ADMIN_API_KEY>`
- * - `Authorization: Bearer <admin-jwt>` (HMAC-SHA256 JWT with non-member role)
- *
- * Sets `request.adminEmail` from JWT email (if present), else `x-admin-email` header, else `'ADMIN'`.
+ * 1. `Authorization: Bearer <jwt>`:
+ *    - Verifies signature & expiry via `AuthService.verifyAccessToken`.
+ *    - Accepts non-'member' roles, or for 'member' tokens verifies `isHaatzaEmployee = true` and `status = true` in `user_masters`.
+ *    - Sets `req.adminEmail` and `req.user.email` from token email.
+ * 2. `x-admin-key: <ADMIN_API_KEY>` (or `Authorization: Bearer <ADMIN_API_KEY>`) when `ADMIN_KEY_ENABLED !== 'false'`:
+ *    - Sets `req.adminEmail` from `x-admin-email` header or `'ADMIN'`.
  */
 @Injectable()
 export class AdminAuthGuard implements CanActivate {
-  canActivate(context: ExecutionContext): boolean {
+  constructor(
+    @Inject(PrismaService)
+    private readonly prisma: PrismaService,
+    @Inject(AuthService)
+    private readonly authService: AuthService,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedAdminRequest>();
     const adminKeyHeader = request.headers['x-admin-key'];
     const authHeader = request.headers['authorization'];
@@ -145,34 +93,80 @@ export class AdminAuthGuard implements CanActivate {
       }
     }
 
-    // Path 1: Authenticate via Admin JWT in Authorization Bearer header (no API key required)
+    // Path 1: Authenticate via Bearer JWT when no x-admin-key is supplied
     if (!suppliedKey && bearerToken && bearerToken.split('.').length === 3) {
-      const jwtPayload = tryVerifyAdminJwt(bearerToken);
-      if (!jwtPayload || !jwtPayload.email || !jwtPayload.email.trim()) {
+      const payload = this.authService.verifyAccessToken(bearerToken);
+      const email = typeof payload.email === 'string' ? payload.email.trim() : '';
+
+      if (!email) {
         throw new ForbiddenException({
           success: false,
-          message: 'Forbidden: Admin token missing email claim',
+          message: 'Forbidden: Token missing email claim',
           errors: [],
         });
       }
-      const email = jwtPayload.email.trim();
-      request.user = { sub: jwtPayload.sub, email, role: jwtPayload.role };
+
+      const roleLower = typeof payload.role === 'string' ? payload.role.trim().toLowerCase() : '';
+
+      // If token carries an explicit non-member role claim, accept as before
+      if (roleLower && roleLower !== 'member') {
+        request.user = { sub: payload.sub, email, role: payload.role };
+        request.adminEmail = email;
+        return true;
+      }
+
+      // Member-role token: look up user in user_masters and require active Haatza employee
+      if (!payload.sub || typeof payload.sub !== 'string') {
+        throw new ForbiddenException({
+          success: false,
+          message: 'Forbidden: Insufficient permissions',
+          errors: [],
+        });
+      }
+
+      const user = await this.prisma.userMaster.findUnique({
+        where: { userId: payload.sub },
+        select: {
+          userId: true,
+          isHaatzaEmployee: true,
+          status: true,
+        },
+      });
+
+      if (!user || !user.isHaatzaEmployee || !user.status) {
+        throw new ForbiddenException({
+          success: false,
+          message: 'Forbidden: Insufficient permissions',
+          errors: [],
+        });
+      }
+
+      request.user = { sub: payload.sub, email, role: payload.role };
       request.adminEmail = email;
       return true;
     }
 
-    // 1. Missing Key Check (401 Unauthorized)
+    // 1. Missing Credentials Check (401 Unauthorized)
     if (!suppliedKey || suppliedKey.length === 0) {
       throw new UnauthorizedException({
         success: false,
-        message: 'Authentication required: Admin API key is missing. Provide x-admin-key or Authorization Bearer header.',
+        message: 'Authentication required: Provide Authorization Bearer token or x-admin-key header.',
+        errors: [],
+      });
+    }
+
+    // 2. ADMIN_KEY_ENABLED flag Check (401 Unauthorized when explicitly disabled)
+    if (!isAdminKeyEnabled()) {
+      throw new UnauthorizedException({
+        success: false,
+        message: 'Authentication failed: Admin API key authentication is disabled.',
         errors: [],
       });
     }
 
     const expectedSecret = process.env.ADMIN_API_KEY;
 
-    // 2. Secure Configuration Check: fail closed if server has no key configured
+    // 3. Secure Configuration Check: fail closed if server has no key configured
     if (!expectedSecret || expectedSecret.trim().length === 0) {
       throw new UnauthorizedException({
         success: false,
@@ -181,7 +175,7 @@ export class AdminAuthGuard implements CanActivate {
       });
     }
 
-    // 3. Timing-Safe Key Verification (403 Forbidden on mismatch)
+    // 4. Timing-Safe Key Verification (403 Forbidden on mismatch)
     if (!timingSafeCompare(suppliedKey, expectedSecret.trim())) {
       throw new ForbiddenException({
         success: false,
@@ -190,11 +184,11 @@ export class AdminAuthGuard implements CanActivate {
       });
     }
 
-    // Resolve admin email if an admin JWT was also sent alongside x-admin-key, else x-admin-email, else 'ADMIN'
+    // Resolve admin email from optional JWT, else x-admin-email header, else 'ADMIN'
     let resolvedEmail: string | undefined;
     if (bearerToken && bearerToken.split('.').length === 3) {
       try {
-        const jwtPayload = tryVerifyAdminJwt(bearerToken);
+        const jwtPayload = this.authService.verifyAccessToken(bearerToken);
         if (jwtPayload?.email?.trim()) {
           resolvedEmail = jwtPayload.email.trim();
           request.user = {
@@ -204,7 +198,7 @@ export class AdminAuthGuard implements CanActivate {
           };
         }
       } catch {
-        // Ignore optional Bearer JWT errors when x-admin-key already authenticated
+        // Ignore optional JWT errors when x-admin-key already authenticated
       }
     }
 
