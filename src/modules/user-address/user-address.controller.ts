@@ -1,7 +1,12 @@
-import { Body, Controller, HttpCode, Inject, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Post, Query } from '@nestjs/common';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { UserAddressService } from './user-address.service';
-import { createUserAddressSchema, CreateUserAddressInput } from './user-address.schema';
+import {
+  createUserAddressSchema,
+  CreateUserAddressInput,
+  checkUserAddressQuerySchema,
+  CheckUserAddressQuery,
+} from './user-address.schema';
 
 @Controller()
 export class UserAddressController {
@@ -11,5 +16,10 @@ export class UserAddressController {
   @HttpCode(201)
   create(@Body(new ZodValidationPipe(createUserAddressSchema)) body: CreateUserAddressInput) {
     return this.service.create(body);
+  }
+
+  @Get('checkuseraddress')
+  check(@Query(new ZodValidationPipe(checkUserAddressQuerySchema)) query: CheckUserAddressQuery) {
+    return this.service.findByUserId(query.userId);
   }
 }

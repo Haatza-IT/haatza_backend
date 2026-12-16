@@ -2,6 +2,29 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { CreateUserAddressInput } from './user-address.schema';
 
+export interface UserAddressItem {
+  userId: string;
+  fullName: string | null;
+  phoneNumber: string | null;
+  societyId: string | null;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  pincode: string | null;
+  country: string | null;
+  territory: string | null;
+  addressType: string | null;
+  landmark: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  flatNoFloorNo: string | null;
+  buildingTowerName: string | null;
+  userEmail: string | null;
+  darkhouseId: string | null;
+  isDefault: boolean;
+  notAcceptBooking: boolean;
+}
+
 @Injectable()
 export class UserAddressService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
@@ -42,5 +65,52 @@ export class UserAddressService {
     });
 
     return { success: true, message: 'Address added successfully' };
+  }
+
+  async findByUserId(
+    userId: string,
+  ): Promise<{ success: boolean; message: string; data: UserAddressItem[] }> {
+    const user = await this.prisma.userMaster.findUnique({
+      where: { userId },
+      select: { userId: true },
+    });
+
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    const rows = await this.prisma.user_address.findMany({
+      where: { user_id: userId },
+      orderBy: [{ is_default: 'desc' }, { created_at: 'desc' }],
+    });
+
+    const data: UserAddressItem[] = rows.map((r) => ({
+      userId: r.user_id,
+      fullName: r.full_name,
+      phoneNumber: r.phone_number,
+      societyId: r.society_id,
+      address: r.address,
+      city: r.city,
+      state: r.state,
+      pincode: r.pincode,
+      country: r.country,
+      territory: r.territory,
+      addressType: r.address_type,
+      landmark: r.landmark,
+      latitude: r.latitude === null ? null : Number(r.latitude),
+      longitude: r.longitude === null ? null : Number(r.longitude),
+      flatNoFloorNo: r.flat_no_floor_no,
+      buildingTowerName: r.building_tower_name,
+      userEmail: r.user_email,
+      darkhouseId: r.darkhouse_id,
+      isDefault: r.is_default,
+      notAcceptBooking: r.not_accept_booking,
+    }));
+
+    return {
+      success: true,
+      message: data.length > 0 ? 'Addresses fetched successfully' : 'No addresses found',
+      data,
+    };
   }
 }

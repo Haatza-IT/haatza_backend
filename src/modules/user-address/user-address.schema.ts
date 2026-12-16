@@ -24,3 +24,9 @@ export const createUserAddressSchema = z.object({
 });
 
 export type CreateUserAddressInput = z.infer<typeof createUserAddressSchema>;
+
+export const checkUserAddressQuerySchema = z.object({
+  userId: z.string().trim().min(1).max(50),
+});
+
+export type CheckUserAddressQuery = z.infer<typeof checkUserAddressQuerySchema>;
