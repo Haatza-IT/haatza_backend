@@ -1552,12 +1552,13 @@ model tickets {
 }
 
 model user_address {
-  user_id             String   @id @db.VarChar(30)
+  table_id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id             String   @db.VarChar(50)
   full_name           String?  @db.VarChar(100)
   phone_number        String?  @db.VarChar(15)
-  nest_area_name      String?  @db.VarChar(50)
-  address_line1       String?  @db.VarChar(100)
-  address_line2       String?  @db.VarChar(100)
+  society_id          String?  @db.VarChar(50)
+  address             String?  @db.VarChar(100)
+  territory           String?  @db.VarChar(100)
   city                String?  @db.VarChar(50)
   state               String?  @db.VarChar(50)
   pincode             String?  @db.VarChar(15)
@@ -1565,21 +1566,20 @@ model user_address {
   address_type        String?  @db.VarChar(50)
   landmark            String?  @db.VarChar(100)
   is_default          Boolean  @default(false)
-  latitude            Decimal? @db.Decimal(10, 7)
-  longitude           Decimal? @db.Decimal(10, 7)
+  latitude            Decimal? @db.Decimal
+  longitude           Decimal? @db.Decimal
   not_accept_booking  Boolean  @default(false)
+  flat_no_floor_no    String?  @map("flat_no/floor_no") @db.VarChar(100)
+  building_tower_name String?  @map("building/tower_name") @db.VarChar(150)
+  user_email          String?  @db.VarChar(255)
+  darkhouse_id        String?  @db.VarChar
   created_by          String?  @db.VarChar(50)
   updated_by          String?  @db.VarChar(50)
   created_at          DateTime @default(now()) @db.Timestamptz(6)
-  updated_at          DateTime @default(now()) @db.Timestamptz(6)
-  flat_no_floor_no    String?  @db.VarChar(100)
-  building_tower_name String?  @db.VarChar(150)
-  table_id            String?  @db.VarChar(100)
-  flat_no_floor_no_alt    String?  @map("flat_no/floor_no") @db.VarChar(100)
-  building_tower_name_alt String?  @map("building/tower_name") @db.VarChar(150)
-  user_email          String?  @db.VarChar(255)
-}
+  updated_at          DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 
+  @@index([user_id])
+}
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model user_cart {
   cart_id                String   @id(map: "cart_pkey") @db.VarChar(30)

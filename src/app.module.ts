@@ -18,7 +18,7 @@ import { DarkhousesModule } from './modules/darkhouses/darkhouses.module';
 import { WidgetMasterModule } from './modules/widget-master/widget-master.module';
 import { DeliveryModule } from './modules/delivery/delivery.module';
 import { SocietyModule } from './modules/society/society.module';
-
+import { UserAddressModule } from './modules/user-address/user-address.module';
 @Module({
   imports: [
     // Rate Limiting: In-memory throttler protecting endpoints against brute-force and spamming
@@ -47,6 +47,7 @@ import { SocietyModule } from './modules/society/society.module';
     WidgetMasterModule,
     DeliveryModule,
     SocietyModule,
+    UserAddressModule,
   ],
   providers: [
     {
