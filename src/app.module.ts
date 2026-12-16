@@ -17,6 +17,7 @@ import { AppBarCategoriesModule } from './modules/app-bar-categories/app-bar-cat
 import { DarkhousesModule } from './modules/darkhouses/darkhouses.module';
 import { WidgetMasterModule } from './modules/widget-master/widget-master.module';
 import { DeliveryModule } from './modules/delivery/delivery.module';
+import { SocietyModule } from './modules/society/society.module';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { DeliveryModule } from './modules/delivery/delivery.module';
     DarkhousesModule,
     WidgetMasterModule,
     DeliveryModule,
+    SocietyModule,
   ],
   providers: [
     {

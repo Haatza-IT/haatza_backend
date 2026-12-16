@@ -307,6 +307,16 @@ export const productDetailsQuerySchema = z.object({
     .trim()
     .optional()
     .transform((val) => (val && val.length > 0 ? val : undefined)),
+  to_pincode: z.preprocess(
+    (val) => {
+      if (typeof val === 'string') {
+        const trimmed = val.trim();
+        return trimmed.length > 0 ? trimmed : undefined;
+      }
+      return val;
+    },
+    z.string().regex(/^\d{6}$/, { message: 'to_pincode must be a 6-digit pincode' }).optional(),
+  ),
 });
 
 export type ProductDetailsQueryDto = z.infer<typeof productDetailsQuerySchema>;

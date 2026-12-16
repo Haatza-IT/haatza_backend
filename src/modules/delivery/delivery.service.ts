@@ -173,17 +173,19 @@ export class DeliveryService {
     const weightKg = Math.min(Math.max(slab, 1), 4) * 0.5;
     const rows = await this.prisma.$queryRaw<RateRow[]>(Prisma.sql`
       SELECT
-        prepaid_charges::text AS prepaid_charge,
-        cod_charge_percentage::text AS cod_percent,
-        cod_charges::text AS cod_charge_fixed
+        delivery_rates.prepaid_charges::text AS prepaid_charge,
+        delivery_rates.cod_charge_percentage::text AS cod_percent,
+        delivery_rates.cod_charges::text AS cod_charge_fixed
       FROM delivery_rates
-      WHERE UPPER(zone_id) = ${zone}
-        AND status = true
-        AND ${weightKg}::numeric >= minimum_weight_kg
-        AND ${weightKg}::numeric <= maximum_weight_kg
-        AND (effective_from IS NULL OR effective_from <= NOW())
-        AND (effective_to IS NULL OR effective_to >= NOW())
-      ORDER BY minimum_weight_kg ASC
+      LEFT JOIN delivery_zones z ON z.id = delivery_rates.zone_id
+      WHERE (UPPER(z.name) = ${zone} OR UPPER(delivery_rates.zone_id) = ${zone})
+        AND (z.id IS NULL OR z.status = true)
+        AND delivery_rates.status = true
+        AND ${weightKg}::numeric >= delivery_rates.minimum_weight_kg
+        AND ${weightKg}::numeric <= delivery_rates.maximum_weight_kg
+        AND (delivery_rates.effective_from IS NULL OR delivery_rates.effective_from <= NOW())
+        AND (delivery_rates.effective_to IS NULL OR delivery_rates.effective_to >= NOW())
+      ORDER BY delivery_rates.minimum_weight_kg ASC
       LIMIT 1
     `);
 

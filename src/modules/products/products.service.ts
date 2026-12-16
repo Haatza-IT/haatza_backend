@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, Inject, Logger } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
+import { DeliveryService } from '../delivery/delivery.service';
 import { sanitizeNulls } from '../../common/utils/null-sanitizer.util';
 import type {
   CreateProductDto,
@@ -12,6 +13,8 @@ import type {
   CategoryProductItem,
   CategoryProductListResponse,
   SerializedProduct,
+  ProductDetailsDeliveryInfo,
+  ProductDetailsReview,
   ProductDetailsResponse,
 } from './products.types';
 
@@ -24,6 +27,8 @@ export class ProductsService {
   constructor(
     @Inject(PrismaService)
     private readonly prisma: PrismaService,
+    @Inject(DeliveryService)
+    private readonly deliveryService: DeliveryService,
   ) {}
 
   private getFromCache<T>(key: string): T | null {
@@ -679,7 +684,7 @@ export class ProductsService {
         product_options, manage_variants, variant_price, ribbon,
         product_specification, product_highlights, status, is_active_ad,
         haatza_verified, promotional_images, payment_type, return_policy,
-        delivery_charges, size_chart, is_sell_and_earn,
+        delivery_charges, seller_pincode, shipping_weight, size_chart, is_sell_and_earn,
         is_sell_and_earn_commission, is_domestic, rating, price, discount,
         mrp, onsale_price, cod_price, upi_price, upi_payment_discount
       FROM products
@@ -705,33 +710,112 @@ export class ProductsService {
     return rows[0] ?? null;
   }
 
+  private async fetchReviewsForDetails(productId: string): Promise<ProductDetailsReview[]> {
+    try {
+      const rows = await this.prisma.$queryRaw<any[]>(Prisma.sql`
+        SELECT review_id, rating, title, comment, status
+        FROM reviews
+        WHERE product_id = ${productId}::uuid
+          AND LOWER(status) = 'active'
+        ORDER BY rating DESC, created_at DESC, review_id ASC
+        LIMIT 10
+      `);
+      return rows.map((r) => ({
+        review_id: String(r.review_id),
+        rating: Number(r.rating),
+        title: r.title ?? null,
+        comment: r.comment ?? null,
+        status: String(r.status ?? ''),
+      }));
+    } catch (reviewErr) {
+      this.logger.error(
+        `Failed to fetch reviews for product ${productId}`,
+        reviewErr instanceof Error ? reviewErr.stack : String(reviewErr),
+      );
+      return [];
+    }
+  }
+
   private toNullableNumber(value: unknown): number | null {
     if (value === null || value === undefined || value === '') return null;
     const num = Number(value);
     return Number.isFinite(num) ? num : null;
   }
 
+  private roundToTwoDecimals(value: number): number {
+    return Number((Number.isFinite(value) ? value : 0).toFixed(2));
+  }
+
   /**
-   * Retrieves product details and whether the product is currently in the user's active cart.
+   * Retrieves product details, active cart status, delivery charge, and active reviews.
    */
   async getProductDetails(
     productId: string,
     userEmailId?: string,
+    toPincode?: string,
   ): Promise<ProductDetailsResponse> {
     try {
-      const [p, cartRow] = await Promise.all([
+      const [p, cartRow, reviews] = await Promise.all([
         this.fetchProductForDetails(productId),
         userEmailId
           ? this.fetchCartRowForDetails(productId, userEmailId)
           : Promise.resolve(null),
+        this.fetchReviewsForDetails(productId),
       ]);
 
       if (!p) {
         throw new NotFoundException('Product not found');
       }
 
-      // TODO: When is_cart_added = true AND p.delivery_charges = true,
-      // call DeliveryService.calculateDeliveryCharge() with products.seller_pincode and buyer pincode.
+      const isCartAdded = Boolean(cartRow);
+      const hasDeliveryCharges = Boolean(p.delivery_charges);
+      const sellerPincode =
+        typeof p.seller_pincode === 'string'
+          ? p.seller_pincode.trim()
+          : p.seller_pincode != null
+            ? String(p.seller_pincode).trim()
+            : '';
+
+      let deliveryCharge = 0;
+      let deliveryDetails: ProductDetailsDeliveryInfo | null = null;
+      let pincodeRequired = false;
+
+      if (isCartAdded && hasDeliveryCharges) {
+        if (!toPincode || !sellerPincode) {
+          pincodeRequired = true;
+        } else {
+          try {
+            const rawWeight = Number(p.shipping_weight);
+            const weightGrams = Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : 500;
+            const onsalePrice = this.toNullableNumber(p.onsale_price);
+            const orderAmount = onsalePrice !== null ? onsalePrice : Number(p.price ?? 0);
+
+            const calc = await this.deliveryService.calculateDeliveryCharge({
+              sellerPin: sellerPincode,
+              toPin: toPincode,
+              weightGrams,
+              orderAmount,
+              mode: 'COD',
+            });
+
+            deliveryCharge = this.roundToTwoDecimals(calc.total);
+            deliveryDetails = {
+              zone: calc.zone,
+              to_pincode: toPincode,
+              prepaid_charge: this.roundToTwoDecimals(calc.prepaid),
+              cod_charge: this.roundToTwoDecimals(calc.cod),
+              total_cod_charge: deliveryCharge,
+            };
+          } catch (deliveryErr) {
+            this.logger.error(
+              `Failed to calculate delivery charge for product ${productId}`,
+              deliveryErr instanceof Error ? deliveryErr.stack : String(deliveryErr),
+            );
+            deliveryCharge = 0;
+            deliveryDetails = null;
+          }
+        }
+      }
 
       return {
         success: true,
@@ -753,7 +837,7 @@ export class ProductsService {
           promotional_images: p.promotional_images ?? [],
           payment_type: p.payment_type ?? null,
           return_policy: p.return_policy ?? null,
-          delivery_charges: Boolean(p.delivery_charges),
+          delivery_charges: hasDeliveryCharges,
           size_chart: p.size_chart ?? null,
           is_sell_and_earn: Boolean(p.is_sell_and_earn),
           is_sell_and_earn_commission: Number(p.is_sell_and_earn_commission ?? 0),
@@ -766,7 +850,7 @@ export class ProductsService {
           cod_price: this.toNullableNumber(p.cod_price),
           upi_price: this.toNullableNumber(p.upi_price),
           upi_payment_discount: this.toNullableNumber(p.upi_payment_discount),
-          is_cart_added: Boolean(cartRow),
+          is_cart_added: isCartAdded,
           cart: cartRow
             ? {
                 cart_id: String(cartRow.cart_id),
@@ -774,6 +858,10 @@ export class ProductsService {
                 quantity: Number(cartRow.quantity),
               }
             : null,
+          delivery_charge: deliveryCharge,
+          delivery_details: deliveryDetails,
+          pincode_required: pincodeRequired,
+          reviews,
         },
       };
     } catch (err) {

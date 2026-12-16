@@ -87,7 +87,11 @@ export class ProductsController {
     @Param('productId', new ZodValidationPipe(productIdParamSchema)) productId: string,
     @Query(new ZodValidationPipe(productDetailsQuerySchema)) query: ProductDetailsQueryDto,
   ): Promise<ProductDetailsResponse> {
-    return this.productsService.getProductDetails(productId, query.user_email_id);
+    return this.productsService.getProductDetails(
+      productId,
+      query.user_email_id,
+      query.to_pincode,
+    );
   }
 
   /**

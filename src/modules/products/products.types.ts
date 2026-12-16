@@ -176,6 +176,22 @@ export interface ProductDetailsCart {
   quantity: number;
 }
 
+export interface ProductDetailsDeliveryInfo {
+  zone: 'LOCAL' | 'ZONAL' | 'NATIONAL';
+  to_pincode: string;
+  prepaid_charge: number;
+  cod_charge: number;
+  total_cod_charge: number;
+}
+
+export interface ProductDetailsReview {
+  review_id: string;
+  rating: number;
+  title: string | null;
+  comment: string | null;
+  status: string;
+}
+
 export interface ProductDetailsData {
   product_id: string;
   product_name: string;
@@ -209,6 +225,10 @@ export interface ProductDetailsData {
   upi_payment_discount: number | null;
   is_cart_added: boolean;
   cart: ProductDetailsCart | null;
+  delivery_charge: number;
+  delivery_details: ProductDetailsDeliveryInfo | null;
+  pincode_required: boolean;
+  reviews: ProductDetailsReview[];
 }
 
 export interface ProductDetailsResponse {
