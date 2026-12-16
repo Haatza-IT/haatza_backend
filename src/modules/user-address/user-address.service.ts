@@ -13,6 +13,7 @@ export interface UserAddressItem {
   pincode: string | null;
   country: string | null;
   territory: string | null;
+  locality: string | null; // NEW
   addressType: string | null;
   landmark: string | null;
   latitude: number | null;
@@ -51,6 +52,7 @@ export class UserAddressService {
         pincode: input.pincode,
         country: input.country,
         territory: input.territory,
+        locality: input.locality ?? input.territory, // NEW
         address_type: input.addressType,
         landmark: input.landmark,
         latitude: input.latitude,
@@ -95,6 +97,7 @@ export class UserAddressService {
       pincode: r.pincode,
       country: r.country,
       territory: r.territory,
+      locality: r.locality, // NEW
       addressType: r.address_type,
       landmark: r.landmark,
       latitude: r.latitude === null ? null : Number(r.latitude),

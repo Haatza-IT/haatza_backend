@@ -19,6 +19,7 @@ import { WidgetMasterModule } from './modules/widget-master/widget-master.module
 import { DeliveryModule } from './modules/delivery/delivery.module';
 import { SocietyModule } from './modules/society/society.module';
 import { UserAddressModule } from './modules/user-address/user-address.module';
+import { NestDashboardModule } from './modules/nest-dashboard/nest-dashboard.module';
 @Module({
   imports: [
     // Rate Limiting: In-memory throttler protecting endpoints against brute-force and spamming
@@ -48,6 +49,7 @@ import { UserAddressModule } from './modules/user-address/user-address.module';
     DeliveryModule,
     SocietyModule,
     UserAddressModule,
+     NestDashboardModule,
   ],
   providers: [
     {

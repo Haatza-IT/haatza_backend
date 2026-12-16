@@ -13,6 +13,7 @@ export const createUserAddressSchema = z.object({
   pincode: z.string().trim().min(1).max(15),
   country: z.string().trim().min(1).max(50),
   territory: optionalText(100),
+  locality: optionalText(100), // NEW
   addressType: optionalText(50),
   landmark: optionalText(100),
   latitude: z.coerce.number().min(-90).max(90),

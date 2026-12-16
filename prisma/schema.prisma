@@ -1577,7 +1577,7 @@ model user_address {
   updated_by          String?  @db.VarChar(50)
   created_at          DateTime @default(now()) @db.Timestamptz(6)
   updated_at          DateTime @default(now()) @updatedAt @db.Timestamptz(6)
-
+  locality            String?  @db.VarChar(100)
   @@index([user_id])
 }
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
