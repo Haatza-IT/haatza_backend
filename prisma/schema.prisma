@@ -1575,8 +1575,8 @@ model user_address {
   flat_no_floor_no    String?  @db.VarChar(100)
   building_tower_name String?  @db.VarChar(150)
   table_id            String?  @db.VarChar(100)
-  flat_no_floor_no    String?  @map("flat_no/floor_no") @db.VarChar(100)
-  building_tower_name String?  @map("building/tower_name") @db.VarChar(150)
+  flat_no_floor_no_alt    String?  @map("flat_no/floor_no") @db.VarChar(100)
+  building_tower_name_alt String?  @map("building/tower_name") @db.VarChar(150)
   user_email          String?  @db.VarChar(255)
 }
 
