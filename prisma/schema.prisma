@@ -368,6 +368,7 @@
     updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
     polygon     Json[]
     services    String[]
+    acceptBooking Boolean  @default(true) @map("accept_booking")
 
     @@index([city, pincode], map: "idx_society_master_city_pincode")
     @@map("society_master")

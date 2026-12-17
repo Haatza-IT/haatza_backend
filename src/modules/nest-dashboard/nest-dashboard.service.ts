@@ -38,6 +38,7 @@ interface AddressRow {
   locality: string | null;
   latitude: number | null;
   longitude: number | null;
+  not_accept_booking: boolean | null;
 }
 
 interface DurationRow {
@@ -111,6 +112,7 @@ interface ActivePassRow {
 interface SocietyShape {
   societyId: string;
   polygon: PreparedPolygon;
+  acceptBooking: boolean;
 }
 
 interface LocalityData {
@@ -283,7 +285,7 @@ export class NestDashboardService implements OnModuleInit {
             SELECT user_id, full_name, phone_number, society_id, address, city, state, country,
                    pincode, address_type, "flat_no/floor_no" AS flat_no_floor_no,
                    "building/tower_name" AS building_tower_name, user_email, locality,
-                   latitude::float8 AS latitude, longitude::float8 AS longitude,
+                   latitude::float8 AS latitude, longitude::float8 AS longitude, not_accept_booking,
                    6371 * acos(least(1, greatest(-1,
                      cos(radians(${latitude}::float8)) * cos(radians(latitude::float8))
                      * cos(radians(longitude::float8) - radians(${longitude}::float8))
@@ -346,6 +348,9 @@ export class NestDashboardService implements OnModuleInit {
       return this.serviceUnavailable(services);
     }
 
+    // Instant booking is blocked if the address or the society does not accept bookings
+    const bookingAllowed = address.not_accept_booking !== true && society?.acceptBooking !== false;
+
     const durations: DurationOut[] = durationRows.map((d) => {
       const normal =
         userType === 'first' ? d.first_price : userType === 'second' ? d.second_price : d.regular_price;
@@ -362,7 +367,7 @@ export class NestDashboardService implements OnModuleInit {
         // passId of the user's active pass with the same duration (soonest expiry first)
         passId: str(passRows.find((r) => toMinutes(r.duration) === num(d.duration))?.pass_id),
         acceptSchedule: d.accept_schedule === true,
-        acceptInstant: d.accept_instance === true && this.canBookInstantly(area, d.duration),
+        acceptInstant: bookingAllowed && d.accept_instance === true && this.canBookInstantly(area, d.duration),
       };
     });
 
@@ -420,12 +425,12 @@ export class NestDashboardService implements OnModuleInit {
     return this.societiesCache.get('societies', async () => {
       const rows = await this.prisma.societyMaster.findMany({
         where: { isActive: true },
-        select: { societyId: true, polygon: true },
+        select: { societyId: true, polygon: true, acceptBooking: true },
       });
       const shapes: SocietyShape[] = [];
       for (const row of rows) {
         const polygon = preparePolygon(row.polygon as unknown[]);
-        if (polygon) shapes.push({ societyId: row.societyId.toString(), polygon });
+        if (polygon) shapes.push({ societyId: row.societyId.toString(), polygon, acceptBooking: row.acceptBooking });
       }
       return shapes;
     });
