@@ -95,6 +95,7 @@ interface CouponRow {
   per_user_limit: number | null;
   used_count: number;
   type: string | null;
+  coupon_image: string | null;
 }
 
 interface ActivePassRow {
@@ -148,19 +149,8 @@ interface PassOut {
 }
 
 interface CouponOut {
-  id: string;
-  code: string;
-  title: string;
-  description: string;
-  discountType: string;
-  discountValue: number;
-  maximumDiscountAmount: number;
-  minimumOrderValue: number;
-  appliesTo: string;
-  paymentMode: string;
-  validFrom: string;
-  validTo: string;
   type: string;
+  coupon_image: string;
 }
 
 type ServicesResult = ReturnType<NestDashboardService['mapServices']>;
@@ -469,7 +459,7 @@ export class NestDashboardService implements OnModuleInit {
                c.maximum_discount_amount::float8 AS maximum_discount_amount,
                c.minimum_order_value::float8 AS minimum_order_value,
                c.applies_to, c.payment_mode, c.valid_from, c.valid_to,
-               c.total_usage_limit, c.per_user_limit, c.used_count, c.type
+               c.total_usage_limit, c.per_user_limit, c.used_count, c.type, c.coupon_image
         FROM coupons c
         WHERE c.type = ${couponType} AND c.status = true AND c.deleted_at IS NULL
         ORDER BY c.created_at ASC`,
@@ -491,19 +481,8 @@ export class NestDashboardService implements OnModuleInit {
           (c.per_user_limit === null || (usedByUser.get(c.id) ?? 0) < c.per_user_limit),
       )
       .map((c) => ({
-        id: str(c.id),
-        code: str(c.code),
-        title: str(c.title),
-        description: str(c.description),
-        discountType: str(c.discount_type),
-        discountValue: num(c.discount_value),
-        maximumDiscountAmount: num(c.maximum_discount_amount),
-        minimumOrderValue: num(c.minimum_order_value),
-        appliesTo: str(c.applies_to),
-        paymentMode: str(c.payment_mode),
-        validFrom: iso(c.valid_from),
-        validTo: iso(c.valid_to),
         type: str(c.type),
+        coupon_image: str(c.coupon_image),
       }));
   }
 
