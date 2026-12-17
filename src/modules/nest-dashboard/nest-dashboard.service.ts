@@ -344,7 +344,7 @@ export class NestDashboardService implements OnModuleInit {
         displayTime: str(d.display_time),
         sequence: num(d.sequence),
         badge: str(d.badge),
-        price: activePass ? 0 : num(normal),
+        price: num(normal),
         originalPrice: num(d.base_price),
         govtTax: num(d.govt_tax),
         expertMobilityFee: num(d.expert_mobility_fee),
