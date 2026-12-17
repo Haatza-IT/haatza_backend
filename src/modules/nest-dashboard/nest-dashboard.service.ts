@@ -240,6 +240,12 @@ const str = (v: string | null | undefined): string => v ?? '';
 const num = (v: number | null | undefined): number => (v === null || v === undefined ? 0 : Number(v));
 const iso = (d: Date | null | undefined): string => (d ? d.toISOString() : '');
 
+// "01:30:00" -> 90
+function toMinutes(text: string | null): number | null {
+  const m = /^(\d+):([0-5]\d)/.exec(text?.trim() ?? '');
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
 @Injectable()
 export class NestDashboardService implements OnModuleInit {
   private readonly logger = new Logger(NestDashboardService.name);
@@ -353,7 +359,8 @@ export class NestDashboardService implements OnModuleInit {
         govtTax: num(d.govt_tax),
         expertMobilityFee: num(d.expert_mobility_fee),
         platformFee: num(d.platform_fee),
-        passId: str(d.pass_id),
+        // passId of the user's active pass with the same duration (soonest expiry first)
+        passId: str(passRows.find((r) => toMinutes(r.duration) === num(d.duration))?.pass_id),
         acceptSchedule: d.accept_schedule === true,
         acceptInstant: d.accept_instance === true && this.canBookInstantly(area, d.duration),
       };
