@@ -354,18 +354,19 @@ export class NestDashboardService implements OnModuleInit {
     const durations: DurationOut[] = durationRows.map((d) => {
       const normal =
         userType === 'first' ? d.first_price : userType === 'second' ? d.second_price : d.regular_price;
+      // the user's active pass with the same duration, if any (soonest expiry first)
+      const activeMatch = passRows.find((r) => toMinutes(r.duration) === num(d.duration));
       return {
         duration: num(d.duration),
         displayTime: str(d.display_time),
         sequence: num(d.sequence),
         badge: str(d.badge),
-        price: num(normal),
+        price: activeMatch ? 0 : num(normal),
         originalPrice: num(d.base_price),
         govtTax: num(d.govt_tax),
         expertMobilityFee: num(d.expert_mobility_fee),
         platformFee: num(d.platform_fee),
-        // passId of the user's active pass with the same duration (soonest expiry first)
-        passId: str(passRows.find((r) => toMinutes(r.duration) === num(d.duration))?.pass_id),
+        passId: str(activeMatch?.pass_id),
         acceptSchedule: d.accept_schedule === true,
         acceptInstant: bookingAllowed && d.accept_instance === true && this.canBookInstantly(area, d.duration),
       };
