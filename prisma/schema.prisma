@@ -1171,7 +1171,7 @@
     sequence         Int?
     status           String                   @default("True") @db.VarChar(20)
     expiry_date      DateTime?                @db.Timestamptz(6)
-    duration         Unsupported("interval")?
+    duration         String?                  @db.VarChar(50)
     created_by       String?                  @db.VarChar(50)
     updated_by       String?                  @db.VarChar(50)
     created_at       DateTime                 @default(now()) @db.Timestamptz(6)
