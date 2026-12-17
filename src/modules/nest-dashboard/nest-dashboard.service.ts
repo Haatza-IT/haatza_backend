@@ -448,7 +448,7 @@ export class NestDashboardService implements OnModuleInit {
                  price::float8 AS price, validity_days AS "validityDays",
                  sequence, expiry_date AS "expiryDate"
           FROM nest_pass
-          WHERE lower(area_name) = lower(${locality}) AND lower(status) = 'true'
+          WHERE lower(area_name) = lower(${locality}) AND status = true
           ORDER BY sequence NULLS LAST`,
         this.prisma.$queryRaw<AreaRow[]>`
           SELECT accept_booking, nest_instant_booking, working_hours,

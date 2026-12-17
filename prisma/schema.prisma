@@ -1,1657 +1,1658 @@
-generator client {
-  provider        = "prisma-client"
-  output          = "../src/generated/prisma"
-  previewFeatures = ["partialIndexes"]
-  moduleFormat    = "cjs"
-}
-
-datasource db {
-  provider = "postgresql"
-}
-
-model Category {
-  id                      String    @id @default(uuid())
-  name                    String
-  slug                    String    @unique
-  image                   String?
-  isActive                Boolean   @default(true)
-  createdAt               DateTime  @default(now())
-  updatedAt               DateTime  @updatedAt
-  products                Product[] @relation("CategoryProducts")
-  similarCategoryProducts Product[] @relation("SimilarCategoryProducts")
-}
-
-model Product {
-  sellerId                 String?     @map("seller_id") @db.VarChar(100)
-  categoryId               String      @map("category_id") @db.VarChar(100)
-  productId                String      @id @default(dbgenerated("gen_random_uuid()")) @map("product_id") @db.Uuid
-  productName              String      @map("product_name") @db.VarChar(255)
-  categoryName             String?     @map("category_name") @db.VarChar(150)
-  productCoverImage        String?     @map("product_cover_image")
-  productImages            Json?       @default("[]") @map("product_images")
-  sku                      String?     @map("sku") @db.VarChar(100)
-  shippingWeight           Decimal?    @map("shipping_weight") @db.Decimal(10, 2)
-  brand                    String?     @map("brand") @db.VarChar(150)
-  status                   Boolean?    @default(true) @map("status")
-  productOptions           Json?       @default("[]") @map("product_options")
-  price                    Decimal     @map("price") @db.Decimal(12, 2)
-  productType              String?     @map("product_type") @db.VarChar(100)
-  discount                 Decimal?    @default(0) @map("discount") @db.Decimal(10, 2)
-  manageVariants           Boolean?    @default(false) @map("manage_variants")
-  ribbon                   String?     @map("ribbon") @db.VarChar(100)
-  trackInventory           Boolean?    @default(true) @map("track_inventory")
-  variantPrice             Json?       @default("[]") @map("variant_price")
-  productSpecification     Json?       @default("{}") @map("product_specification")
-  influencerBranding       Boolean?    @default(false) @map("influencer_branding")
-  is_active_ad             Boolean?    @default(false)
-  subcategoryName          String?     @map("subcategory_name") @db.VarChar(150)
-  subcategoryId            String?     @map("subcategory_id") @db.VarChar(100)
-  haatzaVerified           Boolean?    @default(false) @map("haatza_verified")
-  promotionalImages        Json?       @default("[]") @map("promotional_images")
-  paymentType              String?     @map("payment_type") @db.VarChar(100)
-  returnPolicy             String?     @map("return_policy")
-  deliveryCharges          Boolean?    @default(false) @map("delivery_charges")
-  sizeChart                String?     @map("size_chart")
-  priorityScore            Int?        @default(0) @map("priority_score")
-  averageCpc               Decimal?    @default(0) @map("average_cpc") @db.Decimal(12, 2)
-  reach                    BigInt?     @default(0) @map("reach")
-  impression               BigInt?     @default(0) @map("impression")
-  clicks                   BigInt?     @default(0) @map("clicks")
-  sales                    BigInt?     @default(0) @map("sales")
-  revenue                  Decimal?    @default(0) @map("revenue") @db.Decimal(14, 2)
-  sellerPincode            String?     @map("seller_pincode") @db.VarChar(6)
-  isGstSeller              Boolean?    @default(false) @map("is_gst_seller")
-  searchKeyword            String[]    @default([]) @map("search_keyword")
-  is_sell_and_earn         Boolean?    @default(false)
-  sellAndEarnCommission    Int?        @default(0) @map("is_sell_and_earn_commission")
-  isDomestic               Boolean?    @default(true) @map("is_domestic")
-  businessState            String?     @map("business_state") @db.VarChar(100)
-  businessStateCode        String?     @map("business_state_code") @db.VarChar(20)
-  salesTerritoryType       String?     @map("sales_territory_type") @db.VarChar(100)
-  businessRegistrationType String?     @map("business_registration_type") @db.VarChar(100)
-  gstNo                    String?     @map("gst_no") @db.VarChar(15)
-  panNumber                String?     @map("pan_number") @db.VarChar(10)
-  codPrice                 Decimal?    @map("cod_price") @db.Decimal(12, 2)
-  upi_price                Int         @default(0)
-  mrp                      Decimal?    @map("mrp") @db.Decimal(12, 2)
-  onSalePrice              Decimal?    @map("onsale_price") @db.Decimal(12, 2)
-  upiPaymentDiscount       Decimal?    @map("upi_payment_discount") @db.Decimal(10, 2)
-  campaignId               String?     @map("campaign_id") @db.VarChar(100)
-  similarCategoryId        String?     @map("similar_category_id") @db.VarChar(100)
-  productHighlights        Json?       @default("[]") @map("product_highlights")
-  isHaatzaLite             Boolean?    @default(false) @map("is_haatzalite")
-  warehouseId              String?     @map("warehouse_id") @db.VarChar(100)
-  warehousePincode         String?     @map("warehouse_pincode") @db.VarChar(6)
-  isGlobalMaster           Boolean     @default(false) @map("is_global_master")
-  rating                   Decimal?    @map("rating") @db.Decimal(3, 2)
-  createdBy                String?     @map("created_by") @db.VarChar(50)
-  updatedBy                String?     @map("updated_by") @db.VarChar(50)
-  createdAt                DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  cgst                     Decimal     @default(0) @db.Decimal(5, 2)
-  sgst                     Decimal     @default(0) @db.Decimal(5, 2)
-  igst                     Decimal     @default(0) @db.Decimal(5, 2)
-  category                 Category    @relation("CategoryProducts", fields: [categoryId], references: [id])
-  seller                   UserMaster? @relation(fields: [sellerId], references: [sellerId])
-  similarCategory          Category?   @relation("SimilarCategoryProducts", fields: [similarCategoryId], references: [id])
-  reviews                  reviews[]
-
-  @@index([sellerId])
-  @@index([categoryId])
-  @@index([campaignId])
-  @@index([warehouseId])
-  @@index([sku])
-  @@index([status])
-  @@index([subcategoryId], map: "products_subcategoryId_idx")
-  @@map("products")
-}
-
-model UserMaster {
-  userId                                          String               @id @default(uuid())
-  name                                            String
-  email                                           String               @unique
-  phoneNumber                                     String               @unique
-  password                                        String
-  fcmToken                                        String?
-  referralCode                                    String               @unique
-  referredByCode                                  String?
-  isHaatzaEmployee                                Boolean              @default(false)
-  isSeller                                        Boolean              @default(false)
-  status                                          Boolean              @default(true)
-  isNestExpert                                    Boolean              @default(false)
-  isReseller                                      Boolean              @default(false)
-  sellerId                                        String?              @unique
-  sellerAddress1                                  String?
-  sellerAddress2                                  String?
-  city                                            String?
-  state                                           String?
-  country                                         String?
-  pinCode                                         String?
-  sellerPickupAddress                             String?
-  pickupLocationId                                String?
-  sellerOnboardedAt                               DateTime?
-  latitude                                        Decimal?             @db.Decimal(10, 8)
-  longitude                                       Decimal?             @db.Decimal(11, 8)
-  bankName                                        String?
-  accountHolderName                               String?
-  accountNumber                                   String?
-  ifscCode                                        String?
-  accountManager                                  String?
-  gstin                                           String?
-  companyName                                     String?
-  panNumber                                       String?
-  isGSTRegistered                                 Boolean              @default(false)
-  createdAt                                       DateTime             @default(now())
-  updatedAt                                       DateTime             @updatedAt
-  createdBy                                       String?              @map("created_by")
-  updatedBy                                       String?              @map("updated_by")
-  campaign_charges                                campaign_charges[]
-  passwordResetTokens                             PasswordResetToken[]
-  products                                        Product[]
-  refreshTokens                                   RefreshToken[]
-  reviews                                         reviews[]
-  seller_campaigns                                seller_campaigns[]
-  tickets_tickets_requester_user_idTouser_masters tickets[]            @relation("tickets_requester_user_idTouser_masters")
-  tickets_tickets_seller_idTouser_masters         tickets[]            @relation("tickets_seller_idTouser_masters")
-
-  @@map("user_masters")
-}
-
-model PasswordResetToken {
-  id        String     @id @default(uuid())
-  userId    String     @map("user_id")
-  tokenHash String     @unique @map("token_hash") @db.VarChar(64)
-  expiresAt DateTime   @map("expires_at")
-  usedAt    DateTime?  @map("used_at")
-  createdAt DateTime   @default(now()) @map("created_at")
-  user      UserMaster @relation(fields: [userId], references: [userId], onDelete: Cascade)
-
-  @@index([userId])
-  @@index([expiresAt])
-  @@map("password_reset_tokens")
-}
-
-model RefreshToken {
-  id        String     @id @default(uuid())
-  userId    String     @map("user_id")
-  tokenHash String     @unique @map("token_hash")
-  expiresAt DateTime   @map("expires_at")
-  isRevoked Boolean    @default(false) @map("is_revoked")
-  createdAt DateTime   @default(now()) @map("created_at")
-  updatedAt DateTime   @updatedAt @map("updated_at")
-  createdBy String?    @map("created_by")
-  updatedBy String?    @map("updated_by")
-  user      UserMaster @relation(fields: [userId], references: [userId], onDelete: Cascade)
-
-  @@index([userId])
-  @@map("refresh_tokens")
-}
-
-model Dashboard {
-  widgetId      String   @map("widget_id")
-  widgetName    String   @map("widget_name")
-  placement     String   @default("HOME") @map("placement")
-  sequence      Int      @default(0) @map("sequence")
-  territory     String   @default("ALL") @map("territory")
-  items         Json     @default("[]") @map("items")
-  categoryId    String   @default("") @map("category_id")
-  darkhouseId   String   @default("") @map("darkhouse_id")
-  effectiveFrom DateTime @default(now()) @map("effective_from") @db.Timestamptz(6)
-  effectiveTo   DateTime @default(dbgenerated("'2099-12-31 23:59:59+00'::timestamp with time zone")) @map("effective_to") @db.Timestamptz(6)
-  status        Boolean  @default(true) @map("status")
-  module        String   @map("module")
-  createdBy     String   @default("SYSTEM") @map("created_by")
-  updatedBy     String   @default("SYSTEM") @map("updated_by")
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  id            String   @id @default(dbgenerated("gen_random_uuid()")) @map("id") @db.Uuid
-
-  @@index([placement, sequence])
-  @@index([module, status, sequence, createdAt], map: "dashboard_module_status_seq_idx")
-  @@index([territory])
-  @@index([darkhouseId], map: "dashboard_warehouse_id_idx")
-  @@index([effectiveFrom, effectiveTo], map: "dashboard_effective_dates_idx")
-  @@index([items], map: "dashboard_items_gin_idx", type: Gin)
-  @@map("dashboard")
-}
-
-model OtpStorage {
-  id          String    @id @default(uuid())
-  phoneNumber String    @map("phone_number") @db.VarChar(15)
-  otpHash     String    @map("otp_hash") @db.VarChar(128)
-  otpCode     String?   @map("otp_code") @db.VarChar(255)
-  purpose     String    @default("login") @map("purpose") @db.VarChar(50)
-  expiresAt   DateTime  @map("expires_at")
-  isVerified  Boolean   @default(false) @map("is_verified")
-  attempts    Int       @default(0) @map("attempts")
-  verifiedAt  DateTime? @map("verified_at")
-  createdAt   DateTime  @default(now()) @map("created_at")
-  updatedAt   DateTime  @updatedAt @map("updated_at")
-
-  @@index([phoneNumber])
-  @@index([phoneNumber, purpose])
-  @@index([expiresAt])
-  @@map("otp_storage")
-}
-
-model AreaMaster {
-  areaName       String   @id @map("area_name") @db.VarChar(100)
-  city           String?  @map("city") @db.VarChar(100)
-  state          String?  @map("state") @db.VarChar(100)
-  country        String?  @map("country") @db.VarChar(100)
-  pinCode        String?  @map("pin_code") @db.VarChar(10)
-  status         Boolean  @default(true) @map("status")
-  latitude       Decimal? @map("latitude") @db.Decimal(9, 6)
-  longitude      Decimal? @map("longitude") @db.Decimal(9, 6)
-  coverageRadius Decimal? @map("coverage_radius") @db.Decimal(6, 2)
-  expertCount    Int      @default(0) @map("expert_count")
-  searchKey      String?  @map("search_key") @db.VarChar(150)
-  surgeField     Decimal  @default(1.00) @map("surge_field") @db.Decimal(8, 2)
-  workingHours   String?  @map("working_hours") @db.VarChar(50)
-  acceptBooking  Boolean  @default(false) @map("accept_booking")
-  priorityArea   Boolean  @default(false) @map("priority_area")
-  createdBy      String?  @map("created_by") @db.VarChar(50)
-  updatedBy      String?  @map("updated_by") @db.VarChar(50)
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-
-  @@index([status, city], map: "idx_area_master_status_city")
-  @@map("area_master")
-}
-
-model NestDuration {
-  duration            Int      @map("duration")
-  displayTime         String?  @map("display_time") @db.VarChar(50)
-  sequence            Int?     @map("sequence")
-  price               Decimal  @default(0) @map("price") @db.Decimal(10, 2)
-  status              Boolean  @default(true) @map("status")
-  badge               String?  @map("badge") @db.VarChar(50)
-  areaName            String   @map("area_name") @db.VarChar(100)
-  firstTimeUserPrice  Decimal? @map("first_time_user_price") @db.Decimal(10, 2)
-  secondTimeUserPrice Decimal? @map("second_time_user_price") @db.Decimal(10, 2)
-  regularUserPrice    Decimal? @map("regular_user_price") @db.Decimal(10, 2)
-  createdBy           String?  @map("created_by") @db.VarChar(50)
-  updatedBy           String?  @map("updated_by") @db.VarChar(50)
-  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-
-  @@id([duration, areaName])
-  @@index([areaName], map: "idx_nest_duration_area_name")
-  @@map("nest_duration")
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model widget_master {
-  widget_id      String    @id @db.VarChar(30)
-  widget_code    String    @unique @db.VarChar(50)
-  widget_name    String    @db.VarChar(150)
-  description    String?
-  status         Boolean   @default(true)
-  effective_from DateTime? @db.Timestamptz(6)
-  effective_to   DateTime? @db.Timestamptz(6)
-  required_data  Json      @default("{}")
-  created_by     String?   @db.VarChar(50)
-  created_at     DateTime  @default(now()) @db.Timestamptz(6)
-  updated_by     String?   @db.VarChar(50)
-  updated_at     DateTime  @default(now()) @db.Timestamptz(6)
-}
-
-model app_bar_categories {
-  category_id              String    @id @db.Uuid
-  category_name            String?   @db.VarChar(100)
-  app_bar_image            String?   @db.VarChar(500)
-  app_bar_primary_colour   String?   @db.VarChar(50)
-  app_bar_secondary_colour String?   @db.VarChar(50)
-  text_colour              String?   @db.VarChar(50)
-  darkhouse_id             String    @db.VarChar(50)
-  is_background_image      Boolean   @default(false)
-  module                   String?   @db.VarChar(50)
-  territory                String?   @db.VarChar(50)
-  effective_from           DateTime? @db.Timestamptz(6)
-  effective_to             DateTime? @db.Timestamptz(6)
-  created_by               String?   @db.VarChar(50)
-  updated_by               String?   @db.VarChar(50)
-  created_at               DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at               DateTime  @default(now()) @db.Timestamptz(6)
-  category_image           String?   @db.VarChar(500)
-  sequence                 Int?
-  placement                String    @default("mobile app") @db.VarChar(50)
-}
-
-model darkhouse_master {
-  darkhouse_id                    String    @id @db.VarChar(30)
-  darkhouse_name                  String    @db.VarChar(100)
-  darkhouse_type                  String?   @db.VarChar(500)
-  franchise_code                  String?   @db.VarChar(50)
-  owner_code                      String?   @db.VarChar(50)
-  contact_phone                   String?   @db.VarChar(15)
-  email                           String    @db.VarChar(255)
-  address_line_1                  String    @db.VarChar(255)
-  address_line_2                  String?   @db.VarChar(255)
-  city                            String?   @db.VarChar(100)
-  state                           String?   @db.VarChar(100)
-  pincode                         String?   @db.VarChar(10)
-  latitude                        Decimal?  @db.Decimal(10, 7)
-  longitude                       Decimal?  @db.Decimal(10, 7)
-  service_radius_km               Decimal?  @db.Decimal(10, 2)
-  status                          Boolean   @default(true)
-  start_time                      DateTime? @db.Time(6)
-  end_time                        DateTime? @db.Time(6)
-  account_manager                 String?   @db.VarChar(100)
-  manager_phone                   String?   @db.VarChar(15)
-  accept_orders                   Boolean   @default(true)
-  created_by                      String?   @db.VarChar(50)
-  updated_by                      String?   @db.VarChar(50)
-  created_at                      DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at                      DateTime  @default(now()) @db.Timestamptz(6)
-  surge_active                    Boolean   @default(false)
-  new_user_delivery_surge_fee     Decimal   @default(0) @db.Decimal(10, 2)
-  second_user_delivery_surge_fee  Decimal   @default(0) @db.Decimal(10, 2)
-  regular_user_delivery_surge_fee Decimal   @default(0) @db.Decimal(10, 2)
-  surge_free_delivery_limit       Decimal   @default(0) @db.Decimal(10, 2)
-}
-
-model SocietyMaster {
-  societyId   BigInt   @id @default(autoincrement()) @map("society_id")
-  name        String   @db.VarChar(150)
-  slug        String   @unique(map: "uq_society_master_slug", where: raw("((slug)::text <> ''::text)")) @default("") @db.VarChar(160)
-  city        String   @db.VarChar(80)
-  state       String   @db.VarChar(80)
-  pincode     String   @db.VarChar(10)
-  locality    String   @default("") @db.VarChar(100)
-  addressLine String   @default("") @map("address_line") @db.VarChar(250)
-  isActive    Boolean  @default(true) @map("is_active")
-  tableId     String   @default("") @map("table_id") @db.VarChar(50)
-  createdBy   String   @default("") @map("created_by") @db.VarChar(100)
-  updatedBy   String   @default("") @map("updated_by") @db.VarChar(100)
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  polygon     Json[]
-  services    String[]
-
-  @@index([city, pincode], map: "idx_society_master_city_pincode")
-  @@map("society_master")
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model campaign {
-  campaign_id     String    @id @db.VarChar(100)
-  seller_id       String    @db.VarChar(100)
-  campaign_type   String    @db.VarChar(50)
-  product_id      String    @db.Uuid
-  campaign_title  String    @db.VarChar(255)
-  start_date_time DateTime  @db.Timestamptz(6)
-  end_date_time   DateTime? @db.Timestamptz(6)
-  daily_budget    Decimal   @default(0) @db.Decimal(12, 2)
-  priority_score  Int       @default(0)
-  status          Boolean   @default(true)
-  average_cpc     Decimal   @default(0) @db.Decimal(12, 2)
-  average_cps     Decimal   @default(0) @db.Decimal(12, 2)
-  created_by      String?   @db.VarChar(50)
-  updated_by      String?   @db.VarChar(50)
-  created_at      DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at      DateTime  @default(now()) @db.Timestamptz(6)
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model campaign_charge_config {
-  id                    String                  @id @db.Uuid
-  platform_id           String?                 @db.VarChar(50)
-  category_id           String?                 @db.Uuid
-  name                  String                  @db.VarChar(120)
-  price_basis           String                  @default("unit_price") @db.VarChar(15)
-  min_daily_budget      Decimal                 @default(99) @db.Decimal(10, 2)
-  gst_percent           Decimal                 @default(0) @db.Decimal(5, 2)
-  rounding_mode         String                  @default("round") @db.VarChar(10)
-  decimal_places        Int                     @default(2) @db.SmallInt
-  status                String                  @default("draft") @db.VarChar(10)
-  effective_from        DateTime                @db.Timestamp(6)
-  effective_to          DateTime?               @db.Timestamp(6)
-  approved_by           String?
-  created_at            DateTime                @default(now()) @db.Timestamp(6)
-  updated_at            DateTime                @default(now()) @db.Timestamp(6)
-  created_by            String?
-  updated_by            String?
-  campaign_charge_slabs campaign_charge_slabs[]
-  campaign_charges      campaign_charges[]
-
-  @@index([platform_id, category_id, status, effective_from, effective_to], map: "idx_ccc_lookup")
-}
-
-model campaign_charge_config_audit {
-  id          String   @id @db.Uuid
-  config_id   String   @db.Uuid
-  slab_id     String?  @db.Uuid
-  old_percent Decimal? @db.Decimal(5, 2)
-  new_percent Decimal? @db.Decimal(5, 2)
-  reason      String?  @db.VarChar(255)
-  changed_by  String
-  changed_at  DateTime @default(now()) @db.Timestamp(6)
-  created_at  DateTime @default(now()) @db.Timestamp(6)
-  updated_at  DateTime @default(now()) @db.Timestamp(6)
-  created_by  String?
-  updated_by  String?
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model campaign_charge_slabs {
-  id                     String                 @id @db.Uuid
-  config_id              String                 @db.Uuid
-  min_price              Decimal                @db.Decimal(10, 2)
-  max_price              Decimal?               @db.Decimal(10, 2)
-  charge_percent         Decimal                @db.Decimal(5, 2)
-  min_charge_amount      Decimal?               @db.Decimal(10, 2)
-  max_charge_amount      Decimal?               @db.Decimal(10, 2)
-  created_at             DateTime               @default(now()) @db.Timestamp(6)
-  updated_at             DateTime               @default(now()) @db.Timestamp(6)
-  created_by             String?
-  updated_by             String?
-  campaign_charge_config campaign_charge_config @relation(fields: [config_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  campaign_charges       campaign_charges[]
-
-  @@index([config_id, min_price, max_price], map: "idx_ccs_lookup")
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model campaign_charges {
-  id                     String                 @id @db.Uuid
-  campaign_id            String                 @db.Uuid
-  seller_id              String
-  product_id             String                 @db.Uuid
-  order_id               String                 @db.Uuid
-  order_item_id          String                 @db.Uuid
-  quantity               Int
-  unit_price             Decimal                @db.Decimal(10, 2)
-  item_amount            Decimal                @db.Decimal(10, 2)
-  charge_config_id       String                 @db.Uuid
-  charge_slab_id         String                 @db.Uuid
-  charge_percent         Decimal                @db.Decimal(5, 2)
-  charge_amount          Decimal                @db.Decimal(10, 2)
-  gst_percent            Decimal                @default(0) @db.Decimal(5, 2)
-  gst_amount             Decimal                @default(0) @db.Decimal(10, 2)
-  status                 String                 @default("pending") @db.VarChar(10)
-  settlement_id          String?                @db.Uuid
-  click_id               String?                @db.VarChar(64)
-  attributed_at          DateTime               @db.Timestamp(6)
-  charge_date            DateTime               @db.Date
-  confirmed_at           DateTime?              @db.Timestamp(6)
-  reversed_at            DateTime?              @db.Timestamp(6)
-  reverse_reason         String?                @db.VarChar(100)
-  created_at             DateTime               @default(now()) @db.Timestamp(6)
-  updated_at             DateTime               @default(now()) @db.Timestamp(6)
-  created_by             String?
-  updated_by             String?
-  seller_campaigns       seller_campaigns       @relation(fields: [campaign_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  campaign_charge_config campaign_charge_config @relation(fields: [charge_config_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  campaign_charge_slabs  campaign_charge_slabs  @relation(fields: [charge_slab_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  user_masters           UserMaster             @relation(fields: [seller_id], references: [userId], onDelete: NoAction, onUpdate: NoAction)
-
-  @@unique([order_item_id, campaign_id])
-  @@index([campaign_id, charge_date, status], map: "idx_cc_budget")
-  @@index([order_id], map: "idx_cc_order")
-  @@index([seller_id, status, settlement_id], map: "idx_cc_settle")
-}
-
-model campaign_performance {
-  campaign_id       String           @db.Uuid
-  stat_date         DateTime         @db.Date
-  impressions       Int              @default(0)
-  clicks            Int              @default(0)
-  orders            Int              @default(0)
-  units_sold        Int              @default(0)
-  sales_amount      Decimal          @default(0) @db.Decimal(12, 2)
-  charges_accrued   Decimal          @default(0) @db.Decimal(12, 2)
-  charges_reversed  Decimal          @default(0) @db.Decimal(12, 2)
-  budget_cap_hit_at DateTime?        @db.Timestamp(6)
-  created_at        DateTime         @default(now()) @db.Timestamp(6)
-  updated_at        DateTime         @default(now()) @db.Timestamp(6)
-  created_by        String?
-  updated_by        String?
-  seller_campaigns  seller_campaigns @relation(fields: [campaign_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-
-  @@id([campaign_id, stat_date])
-}
-
-model campaign_product_performance {
-  campaign_id      String           @db.Uuid
-  product_id       String           @db.Uuid
-  stat_date        DateTime         @db.Date
-  impressions      Int              @default(0)
-  clicks           Int              @default(0)
-  orders           Int              @default(0)
-  units_sold       Int              @default(0)
-  sales_amount     Decimal          @default(0) @db.Decimal(12, 2)
-  charges_accrued  Decimal          @default(0) @db.Decimal(12, 2)
-  avg_position     Decimal?         @db.Decimal(5, 2)
-  created_at       DateTime         @default(now()) @db.Timestamp(6)
-  updated_at       DateTime         @default(now()) @db.Timestamp(6)
-  created_by       String?
-  updated_by       String?
-  seller_campaigns seller_campaigns @relation(fields: [campaign_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-
-  @@id([campaign_id, product_id, stat_date])
-}
-
-model campaign_products {
-  id               String           @id @db.Uuid
-  campaign_id      String           @db.Uuid
-  product_id       String           @db.Uuid
-  bid_boost        Decimal          @default(0) @db.Decimal(5, 2)
-  status           String           @default("active") @db.VarChar(10)
-  created_at       DateTime         @default(now()) @db.Timestamp(6)
-  updated_at       DateTime         @default(now()) @db.Timestamp(6)
-  created_by       String?
-  updated_by       String?
-  seller_campaigns seller_campaigns @relation(fields: [campaign_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-
-  @@unique([campaign_id, product_id])
-  @@index([product_id, status], map: "idx_cp_product")
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model campaign_targets {
-  id               String           @id @db.Uuid
-  campaign_id      String           @db.Uuid
-  target_type      String           @db.VarChar(10)
-  category_id      String?          @db.Uuid
-  keyword          String?          @db.VarChar(100)
-  created_at       DateTime         @default(now()) @db.Timestamp(6)
-  updated_at       DateTime         @default(now()) @db.Timestamp(6)
-  created_by       String?
-  updated_by       String?
-  seller_campaigns seller_campaigns @relation(fields: [campaign_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-
-  @@index([campaign_id], map: "idx_ct_campaign")
-  @@index([category_id], map: "idx_ct_category")
-  @@index([keyword], map: "idx_ct_keyword")
-}
-
-model category_Masters {
-  category_id String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name        String  @db.VarChar(255)
-  slug        String  @unique @db.VarChar(255)
-  page_url    String?
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model coupon_usages {
-  id                    String    @id @db.VarChar(30)
-  coupon_id             String    @db.VarChar(30)
-  coupon_code           String    @db.VarChar(50)
-  user_id               String    @db.VarChar(100)
-  order_id              String?   @db.VarChar(30)
-  platform_id           String?   @db.VarChar(100)
-  discount_amount       Decimal   @default(0) @db.Decimal(10, 2)
-  order_amount          Decimal   @default(0) @db.Decimal(12, 2)
-  status                String    @default("used") @db.VarChar(20)
-  used_at               DateTime  @default(now()) @db.Timestamptz(6)
-  discount_type         String?   @db.VarChar(20)
-  applied_to            String?   @db.VarChar(50)
-  payment_mode          String?   @db.VarChar(30)
-  funded_by             String?   @db.VarChar(30)
-  platform_share        Decimal   @default(0) @db.Decimal(10, 2)
-  vendor_share          Decimal   @default(0) @db.Decimal(10, 2)
-  vendor_id             String?   @db.VarChar(100)
-  wallet_transaction_id String?   @db.VarChar(30)
-  reverted_at           DateTime? @db.Timestamptz(6)
-  revert_reason         String?
-  device_id             String?   @db.VarChar(100)
-  ip_id                 String?   @db.VarChar(45)
-  created_by            String?   @db.VarChar(50)
-  updated_by            String?   @db.VarChar(50)
-  created_at            DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at            DateTime  @default(now()) @db.Timestamptz(6)
-  coupons               coupons   @relation(fields: [coupon_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model coupons {
-  id                      String          @id @db.VarChar(30)
-  code                    String          @unique @db.VarChar(50)
-  title                   String          @db.VarChar(150)
-  description             String?
-  discount_type           String          @db.VarChar(20)
-  discount_value          Decimal         @db.Decimal(10, 2)
-  maximum_discount_amount Decimal?        @db.Decimal(10, 2)
-  minimum_order_value     Decimal         @default(0) @db.Decimal(10, 2)
-  applies_to              String?         @db.VarChar(50)
-  payment_mode            String?         @db.VarChar(30)
-  valid_from              DateTime?       @db.Timestamptz(6)
-  valid_to                DateTime?       @db.Timestamptz(6)
-  total_usage_limit       Int?
-  per_user_limit          Int?
-  used_count              Int             @default(0)
-  status                  Boolean         @default(true)
-  type                    String?         @db.VarChar(30)
-  deleted_at              DateTime?       @db.Timestamptz(6)
-  created_by              String?         @db.VarChar(50)
-  updated_by              String?         @db.VarChar(50)
-  created_at              DateTime        @default(now()) @db.Timestamptz(6)
-  updated_at              DateTime        @default(now()) @db.Timestamptz(6)
-  coupon_usages           coupon_usages[]
-}
-
-/// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
-model dashboard_backup_20261130 {
-  widget_id            String?
-  widget_name          String?
-  widget_redirect_to   String?
-  placement            String?
-  sequence             Int?
-  territory            String?
-  items                Json?
-  product_id           String?
-  category_id          String?
-  warehouse_id         String?
-  redirect_category_id String?
-  redirect_product_id  String?
-  effective_from       DateTime? @db.Timestamptz(6)
-  effective_to         DateTime? @db.Timestamptz(6)
-  status               Boolean?
-  module               String?
-  created_by           String?
-  updated_by           String?
-  created_at           DateTime? @db.Timestamptz(6)
-  updated_at           DateTime? @db.Timestamptz(6)
-
-  @@ignore
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model delivery_rates {
-  id                    String    @id @db.VarChar(30)
-  zone_id               String    @db.VarChar(30)
-  minimum_weight_kg     Decimal   @default(0) @db.Decimal(8, 3)
-  maximum_weight_kg     Decimal   @db.Decimal(8, 3)
-  prepaid_charges       Decimal   @default(0) @db.Decimal(10, 2)
-  cod_charges           Decimal   @default(0) @db.Decimal(10, 2)
-  cod_charge_percentage Decimal   @default(0) @db.Decimal(5, 2)
-  status                Boolean   @default(true)
-  effective_from        DateTime? @db.Timestamptz(6)
-  effective_to          DateTime? @db.Timestamptz(6)
-  created_by            String?   @db.VarChar(50)
-  updated_by            String?   @db.VarChar(50)
-  created_at            DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at            DateTime  @default(now()) @db.Timestamptz(6)
-}
-
-model delivery_zones {
-  id         String   @id @db.VarChar(30)
-  name       String   @unique @db.VarChar(100)
-  status     Boolean  @default(true)
-  created_by String?  @db.VarChar(50)
-  updated_by String?  @db.VarChar(50)
-  created_at DateTime @default(now()) @db.Timestamptz(6)
-  updated_at DateTime @default(now()) @db.Timestamptz(6)
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model enquiries {
-  id                               String                            @id @db.Uuid
-  enquiry_no                       String                            @unique @db.VarChar(20)
-  enquiry_type                     String                            @db.VarChar(25)
-  platform_id                      String                            @db.VarChar(50)
-  full_name                        String                            @db.VarChar(120)
-  email                            String?                           @db.VarChar(150)
-  phone                            String                            @db.VarChar(15)
-  phone_verified                   Boolean                           @default(false)
-  city                             String?                           @db.VarChar(80)
-  state                            String?                           @db.VarChar(80)
-  pincode                          String?                           @db.VarChar(10)
-  message                          String?
-  source                           String                            @default("website") @db.VarChar(20)
-  referral_code                    String?                           @db.VarChar(30)
-  utm_source                       String?                           @db.VarChar(80)
-  utm_campaign                     String?                           @db.VarChar(80)
-  status                           String                            @default("new") @db.VarChar(20)
-  priority                         String                            @default("medium") @db.VarChar(10)
-  assigned_team                    String?                           @db.VarChar(30)
-  assigned_to                      String?
-  consent_given                    Boolean                           @default(false)
-  consent_at                       DateTime?                         @db.Timestamp(6)
-  ip_address                       String?                           @db.VarChar(45)
-  next_followup_at                 DateTime?                         @db.Timestamp(6)
-  rejection_reason                 String?                           @db.VarChar(255)
-  converted_type                   String?                           @db.VarChar(25)
-  converted_id                     String?
-  converted_at                     DateTime?                         @db.Timestamp(6)
-  deleted_at                       DateTime?                         @db.Timestamp(6)
-  created_at                       DateTime                          @default(now()) @db.Timestamp(6)
-  updated_at                       DateTime                          @default(now()) @db.Timestamp(6)
-  created_by                       String?
-  updated_by                       String?
-  enquiry_business_details         enquiry_business_details?
-  enquiry_delivery_partner_details enquiry_delivery_partner_details?
-  enquiry_documents                enquiry_documents[]
-  enquiry_expert_details           enquiry_expert_details?
-  enquiry_franchise_details        enquiry_franchise_details?
-  enquiry_notes                    enquiry_notes[]
-  enquiry_seller_details           enquiry_seller_details?
-  enquiry_status_history           enquiry_status_history[]
-
-  @@index([assigned_to, status, next_followup_at], map: "idx_enq_assignee")
-  @@index([state, city, pincode], map: "idx_enq_location")
-  @@index([phone, enquiry_type], map: "idx_enq_phone")
-  @@index([enquiry_type, status, created_at(sort: Desc)], map: "idx_enq_queue")
-}
-
-model enquiry_business_details {
-  enquiry_id              String    @id @db.Uuid
-  company_name            String    @db.VarChar(150)
-  business_type           String?   @db.VarChar(30)
-  industry                String?   @db.VarChar(80)
-  designation             String?   @db.VarChar(80)
-  gstin                   String?   @db.VarChar(15)
-  website                 String?   @db.VarChar(200)
-  requirement_type        String?   @db.VarChar(30)
-  expected_monthly_volume String?   @db.VarChar(50)
-  created_at              DateTime  @default(now()) @db.Timestamp(6)
-  updated_at              DateTime  @default(now()) @db.Timestamp(6)
-  created_by              String?
-  updated_by              String?
-  enquiries               enquiries @relation(fields: [enquiry_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-}
-
-model enquiry_delivery_partner_details {
-  enquiry_id          String    @id @db.Uuid
-  partner_type        String?   @db.VarChar(20)
-  vehicle_type        String?   @db.VarChar(20)
-  vehicle_count       Int?      @default(1) @db.SmallInt
-  owns_vehicle        Boolean?
-  has_driving_license Boolean?
-  service_pincodes    Json?     @db.Json
-  preferred_shift     String?   @db.VarChar(20)
-  experience_years    Int?      @db.SmallInt
-  current_company     String?   @db.VarChar(100)
-  has_smartphone      Boolean?
-  created_at          DateTime  @default(now()) @db.Timestamp(6)
-  updated_at          DateTime  @default(now()) @db.Timestamp(6)
-  created_by          String?
-  updated_by          String?
-  enquiries           enquiries @relation(fields: [enquiry_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-}
-
-model enquiry_documents {
-  id            String    @id @db.Uuid
-  enquiry_id    String    @db.Uuid
-  document_type String    @db.VarChar(30)
-  file_url      String    @db.VarChar(500)
-  file_name     String?   @db.VarChar(255)
-  uploaded_by   String    @default("enquirer") @db.VarChar(10)
-  verified      Boolean   @default(false)
-  created_at    DateTime  @default(now()) @db.Timestamp(6)
-  updated_at    DateTime  @default(now()) @db.Timestamp(6)
-  created_by    String?
-  updated_by    String?
-  enquiries     enquiries @relation(fields: [enquiry_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-}
-
-model enquiry_expert_details {
-  enquiry_id            String    @id @db.Uuid
-  expertise_category_id String?   @db.Uuid
-  profession            String    @db.VarChar(100)
-  experience_years      Int?      @db.SmallInt
-  qualification         String?   @db.VarChar(150)
-  certifications        Json?     @db.Json
-  languages             Json?     @db.Json
-  service_areas         Json?     @db.Json
-  portfolio_url         String?   @db.VarChar(255)
-  availability          String?   @db.VarChar(20)
-  expected_rate         Decimal?  @db.Decimal(10, 2)
-  rate_unit             String?   @db.VarChar(10)
-  created_at            DateTime  @default(now()) @db.Timestamp(6)
-  updated_at            DateTime  @default(now()) @db.Timestamp(6)
-  created_by            String?
-  updated_by            String?
-  enquiries             enquiries @relation(fields: [enquiry_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-}
-
-model enquiry_franchise_details {
-  enquiry_id                 String    @id @db.Uuid
-  investment_budget_range    String?   @db.VarChar(30)
-  has_property               Boolean?
-  property_ownership         String?   @db.VarChar(20)
-  property_area_sqft         Int?
-  property_address           String?   @db.VarChar(255)
-  preferred_territory        Json?     @db.Json
-  existing_business          String?   @db.VarChar(150)
-  logistics_experience_years Int?      @db.SmallInt
-  timeline_to_start          String?   @db.VarChar(30)
-  created_at                 DateTime  @default(now()) @db.Timestamp(6)
-  updated_at                 DateTime  @default(now()) @db.Timestamp(6)
-  created_by                 String?
-  updated_by                 String?
-  enquiries                  enquiries @relation(fields: [enquiry_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-}
-
-model enquiry_notes {
-  id         String    @id @db.Uuid
-  enquiry_id String    @db.Uuid
-  note_type  String    @default("note") @db.VarChar(15)
-  note       String
-  outcome    String?   @db.VarChar(30)
-  created_by String
-  created_at DateTime  @default(now()) @db.Timestamp(6)
-  updated_at DateTime  @default(now()) @db.Timestamp(6)
-  updated_by String?
-  enquiries  enquiries @relation(fields: [enquiry_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-}
-
-model enquiry_seller_details {
-  enquiry_id               String    @id @db.Uuid
-  business_name            String    @db.VarChar(150)
-  seller_type              String?   @db.VarChar(20)
-  has_gst                  Boolean?
-  gstin                    String?   @db.VarChar(15)
-  pan                      String?   @db.VarChar(10)
-  product_categories       Json?     @db.Json
-  approx_catalog_size      Int?
-  monthly_sales_range      String?   @db.VarChar(30)
-  existing_online_presence String?   @db.VarChar(255)
-  pickup_pincode           String?   @db.VarChar(10)
-  created_at               DateTime  @default(now()) @db.Timestamp(6)
-  updated_at               DateTime  @default(now()) @db.Timestamp(6)
-  created_by               String?
-  updated_by               String?
-  enquiries                enquiries @relation(fields: [enquiry_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-}
-
-model enquiry_status_history {
-  id         String    @id @db.Uuid
-  enquiry_id String    @db.Uuid
-  field      String    @db.VarChar(20)
-  old_value  String?   @db.VarChar(60)
-  new_value  String?   @db.VarChar(60)
-  reason     String?   @db.VarChar(255)
-  changed_by String?
-  changed_at DateTime  @default(now()) @db.Timestamp(6)
-  created_at DateTime  @default(now()) @db.Timestamp(6)
-  updated_at DateTime  @default(now()) @db.Timestamp(6)
-  created_by String?
-  updated_by String?
-  enquiries  enquiries @relation(fields: [enquiry_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model expert_attendance {
-  attendance_id        String         @id @db.VarChar(30)
-  expert_id            String         @db.VarChar(30)
-  attendance_date      DateTime       @db.Date
-  expert_name          String         @db.VarChar(150)
-  check_in_time        DateTime?      @db.Timestamptz(6)
-  check_out_time       DateTime?      @db.Timestamptz(6)
-  check_in_location    String?
-  total_worked_hours   Decimal?       @db.Decimal(5, 2)
-  status               String         @default("checked_in") @db.VarChar(20)
-  check_in_latitude    Decimal?       @db.Decimal(9, 6)
-  check_in_longitude   Decimal?       @db.Decimal(9, 6)
-  check_out_latitude   Decimal?       @db.Decimal(9, 6)
-  check_out_longitude  Decimal?       @db.Decimal(9, 6)
-  check_out_location   String?
-  check_in_photo       String?        @db.VarChar(500)
-  check_out_photo      String?        @db.VarChar(500)
-  revise_id            String?        @db.VarChar(30)
-  area_name            String?        @db.VarChar(100)
-  total_worked_minutes Int?
-  last_heartbeat       DateTime?      @db.Timestamptz(6)
-  checked_out_by       String?        @db.VarChar(100)
-  break_start_time     DateTime?      @db.Timestamptz(6)
-  break_end_time       DateTime?      @db.Timestamptz(6)
-  created_by           String?        @db.VarChar(50)
-  updated_by           String?        @db.VarChar(50)
-  created_at           DateTime       @default(now()) @db.Timestamptz(6)
-  updated_at           DateTime       @default(now()) @db.Timestamptz(6)
-  expert_masters       expert_masters @relation(fields: [expert_id], references: [expert_id], onDelete: NoAction, onUpdate: NoAction)
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model expert_earnings {
-  expert_id             String         @db.VarChar(30)
-  base_earnings         Decimal        @default(0) @db.Decimal(10, 2)
-  incentive_amount      Decimal        @default(0) @db.Decimal(10, 2)
-  bonus_amount          Decimal        @default(0) @db.Decimal(10, 2)
-  tip_amount            Decimal        @default(0) @db.Decimal(10, 2)
-  penalty_amount        Decimal        @default(0) @db.Decimal(10, 2)
-  total_earnings        Decimal        @default(0) @db.Decimal(10, 2)
-  platform_fee          Decimal        @default(0) @db.Decimal(10, 2)
-  net_earnings          Decimal        @default(0) @db.Decimal(10, 2)
-  settlement_status     String         @default("pending") @db.VarChar(20)
-  settlement_date       DateTime?      @db.Date
-  settlement_payment_id String?        @db.VarChar(50)
-  payment_mode          String?        @db.VarChar(30)
-  attendance_id         String?        @db.VarChar(30)
-  attendance_date       DateTime       @db.Date
-  created_by            String?        @db.VarChar(50)
-  updated_by            String?        @db.VarChar(50)
-  created_at            DateTime       @default(now()) @db.Timestamptz(6)
-  updated_at            DateTime       @default(now()) @db.Timestamptz(6)
-  expert_masters        expert_masters @relation(fields: [expert_id], references: [expert_id], onDelete: NoAction, onUpdate: NoAction)
-
-  @@id([expert_id, attendance_date])
-}
-
-model expert_lead_enquiry {
-  name          String   @db.VarChar(150)
-  mobile_number String   @id @db.VarChar(15)
-  city          String?  @db.VarChar(100)
-  area          String?  @db.VarChar(100)
-  gender        String?  @db.VarChar(20)
-  is_interested Boolean?
-  status        Boolean  @default(false)
-  attended_by   String?  @db.VarChar(100)
-  remark        String?
-  assigned_to   String?  @db.VarChar(100)
-  audit_log     Json     @default("[]")
-  created_by    String?  @db.VarChar(50)
-  updated_by    String?  @db.VarChar(50)
-  created_at    DateTime @default(now()) @db.Timestamptz(6)
-  updated_at    DateTime @default(now()) @db.Timestamptz(6)
-}
-
-model expert_live_tracking {
-  expert_id         String         @id @db.VarChar(30)
-  expert_name       String         @db.VarChar(150)
-  last_updated      DateTime       @default(now()) @db.Timestamptz(6)
-  online_status     Boolean        @default(false)
-  expert_image      String?        @db.VarChar(500)
-  current_area_name String?        @db.VarChar(100)
-  primary_area_name String?        @db.VarChar(100)
-  tracking_logs     Json           @default("[]")
-  created_by        String?        @db.VarChar(50)
-  updated_by        String?        @db.VarChar(50)
-  created_at        DateTime       @default(now()) @db.Timestamptz(6)
-  updated_at        DateTime       @default(now()) @db.Timestamptz(6)
-  expert_masters    expert_masters @relation(fields: [expert_id], references: [expert_id], onDelete: NoAction, onUpdate: NoAction)
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model expert_masters {
-  full_name            String                @db.VarChar(150)
-  expert_id            String                @id @db.VarChar(30)
-  verification_status  Boolean               @default(false)
-  expert_status        Boolean               @default(false)
-  primary_area         String?               @db.VarChar(100)
-  secondary_area       String?               @db.VarChar(100)
-  mobile_number        String                @db.VarChar(15)
-  profile_image        String?               @db.VarChar(500)
-  gender               String?               @db.VarChar(20)
-  date_of_birth        DateTime?             @db.Date
-  service_category     String?               @db.VarChar(100)
-  experience           Decimal?              @db.Decimal(4, 1)
-  address              String?
-  latitude             Decimal?              @db.Decimal(9, 6)
-  longitude            Decimal?              @db.Decimal(9, 6)
-  aadhaar_number       String?               @db.VarChar(12)
-  aadhaar_front        String?               @db.VarChar(500)
-  aadhaar_back         String?               @db.VarChar(500)
-  pan_number           String?               @db.VarChar(10)
-  pan_card_front       String?               @db.VarChar(500)
-  bank_name            String?               @db.VarChar(100)
-  account_number       String?               @db.VarChar(20)
-  ifsc_code            String?               @db.VarChar(11)
-  account_holder_name  String?               @db.VarChar(150)
-  rating               Decimal               @default(0) @db.Decimal(3, 2)
-  total_jobs           Int                   @default(0)
-  completed_jobs       Int                   @default(0)
-  cancelled_jobs       Int                   @default(0)
-  date_of_join         DateTime              @default(dbgenerated("CURRENT_DATE")) @db.Date
-  referred_by          String?               @db.VarChar(150)
-  shift_timing         String?               @db.VarChar(50)
-  monthly_salary       Decimal               @default(0) @db.Decimal(10, 2)
-  shift                String?               @db.VarChar(30)
-  attendance_bonus     Decimal               @default(0) @db.Decimal(10, 2)
-  other_bonus          Decimal               @default(0) @db.Decimal(10, 2)
-  break_time           Int?
-  created_by           String?               @db.VarChar(50)
-  updated_by           String?               @db.VarChar(50)
-  created_at           DateTime              @default(now()) @db.Timestamptz(6)
-  updated_at           DateTime              @default(now()) @db.Timestamptz(6)
-  expert_attendance    expert_attendance[]
-  expert_earnings      expert_earnings[]
-  expert_live_tracking expert_live_tracking?
-  expertleave_request  expertleave_request[]
-  nest_bookings        nest_bookings[]
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model expertleave_request {
-  expert_id      String         @db.VarChar(30)
-  expert_name    String         @db.VarChar(150)
-  area_name      String?        @db.VarChar(100)
-  leave_date     DateTime       @db.Date
-  type           String         @db.VarChar(20)
-  start_time     DateTime?      @db.Time(6)
-  end_time       DateTime?      @db.Time(6)
-  status         Boolean        @default(false)
-  reason         String?
-  requested_at   DateTime       @default(now()) @db.Timestamptz(6)
-  approved_at    DateTime?      @db.Timestamptz(6)
-  approved_by    String?        @db.VarChar(100)
-  created_by     String?        @db.VarChar(50)
-  updated_by     String?        @db.VarChar(50)
-  created_at     DateTime       @default(now()) @db.Timestamptz(6)
-  updated_at     DateTime       @default(now()) @db.Timestamptz(6)
-  expert_masters expert_masters @relation(fields: [expert_id], references: [expert_id], onDelete: NoAction, onUpdate: NoAction)
-
-  @@id([expert_id, requested_at])
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model gst_config {
-  id                    String    @id @db.VarChar(30)
-  category_id           String    @db.VarChar(100)
-  subcategory_id        String?   @db.VarChar(100)
-  platform_id           String?   @db.VarChar(100)
-  hsn_code              String    @db.VarChar(10)
-  gst_rate              Decimal   @default(0) @db.Decimal(5, 2)
-  cgst_sgst_rate        Decimal   @default(0) @db.Decimal(5, 2)
-  igst_rate             Decimal   @default(0) @db.Decimal(5, 2)
-  cess_rate             Decimal   @default(0) @db.Decimal(5, 2)
-  is_exempt             Boolean   @default(false)
-  price_threshold       Decimal?  @db.Decimal(12, 2)
-  tax_inclusive_default Boolean   @default(true)
-  effective_from        DateTime? @db.Timestamptz(6)
-  effective_to          DateTime? @db.Timestamptz(6)
-  is_price_slab         Boolean   @default(false)
-  minimum_price         Decimal?  @db.Decimal(12, 2)
-  maximum_price         Decimal?  @db.Decimal(12, 2)
-  created_by            String?   @db.VarChar(50)
-  updated_by            String?   @db.VarChar(50)
-  created_at            DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at            DateTime  @default(now()) @db.Timestamptz(6)
-}
-
-model module_masters {
-  module_id       String   @id @db.VarChar(30)
-  module_name     String?  @db.VarChar(150)
-  menu_title      String?  @db.VarChar(100)
-  menu_title_sort Int?
-  sort_order      Int?
-  is_active       Boolean  @default(false)
-  created_by      String?  @db.VarChar(50)
-  updated_by      String?  @db.VarChar(50)
-  created_at      DateTime @default(now()) @db.Timestamptz(6)
-  updated_at      DateTime @default(now()) @db.Timestamptz(6)
-}
-
-model nest_assessment_lock {
-  lock_key      String    @id(map: "nest_assessment_log_pkey") @db.VarChar(100)
-  area_name     String?   @db.VarChar(100)
-  booking       Boolean   @default(false)
-  date          DateTime  @db.Date
-  booking_start DateTime? @db.Time(6)
-  booking_end   DateTime? @db.Time(6)
-  booking_id    String?   @db.VarChar(30)
-  status        Boolean   @default(false)
-  related_at    DateTime? @db.Timestamptz(6)
-  expires_at    DateTime? @db.Timestamptz(6)
-  created_by    String?   @db.VarChar(50)
-  updated_by    String?   @db.VarChar(50)
-  created_at    DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at    DateTime  @default(now()) @db.Timestamptz(6)
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model nest_bookings {
-  booking_id             String                   @id @db.VarChar(30)
-  status                 Boolean                  @default(false)
-  total_amount           Decimal                  @default(0) @db.Decimal(10, 2)
-  wallet_usage           Decimal                  @default(0) @db.Decimal(10, 2)
-  requested_at           DateTime                 @default(now()) @db.Timestamptz(6)
-  expert_id              String?                  @db.VarChar(30)
-  address                String?
-  area_name              String?                  @db.VarChar(100)
-  started_time           DateTime?                @db.Timestamptz(6)
-  completed_time         DateTime?                @db.Timestamptz(6)
-  duration               Unsupported("interval")?
-  customer_name          String                   @db.VarChar(150)
-  booking_type           String?                  @db.VarChar(30)
-  payment_status         Boolean                  @default(false)
-  customer_phone_number  String                   @db.VarChar(15)
-  payment_method         String?                  @db.VarChar(30)
-  customer_email_id      String?                  @db.VarChar(150)
-  expert_name            String?                  @db.VarChar(150)
-  rating                 Decimal?                 @db.Decimal(3, 2)
-  review                 String?
-  surge_fee              Decimal                  @default(0) @db.Decimal(10, 2)
-  platform_fee           Decimal                  @default(0) @db.Decimal(10, 2)
-  latitude               Decimal?                 @db.Decimal(9, 6)
-  longitude              Decimal?                 @db.Decimal(9, 6)
-  society_name           String?                  @db.VarChar(150)
-  eta_minutes            Int?
-  assigned_time          DateTime?                @db.Timestamptz(6)
-  customer_notes         String?
-  otp_verification       Boolean                  @default(false)
-  base_price             Decimal                  @default(0) @db.Decimal(10, 2)
-  vendor_distance        Decimal?                 @db.Decimal(8, 2)
-  expert_photo           String?                  @db.VarChar(500)
-  vendor_latitude        Decimal?                 @db.Decimal(9, 6)
-  vendor_longitude       Decimal?                 @db.Decimal(9, 6)
-  tips                   Decimal                  @default(0) @db.Decimal(10, 2)
-  extended_amount        Decimal                  @default(0) @db.Decimal(10, 2)
-  extended_duration      Unsupported("interval")?
-  refund_status          Boolean                  @default(false)
-  coupon                 String?                  @db.VarChar(50)
-  expert_visit_selfie    String?                  @db.VarChar(500)
-  job_completed_by       String?                  @db.VarChar(100)
-  pass_id                String?                  @db.VarChar(30)
-  pass_bookings          Boolean                  @default(false)
-  pass_booking_id        String?                  @db.VarChar(30)
-  reservation_id         String?                  @db.VarChar(30)
-  expert_available_after DateTime?                @db.Timestamptz(6)
-  payment_id             String?                  @db.VarChar(50)
-  extended_payment_id    String?                  @db.VarChar(50)
-  refund_initiated       Boolean                  @default(false)
-  confirmed_at           DateTime?                @db.Timestamptz(6)
-  wallet_deducted        Boolean                  @default(false)
-  razorpay_order_id      String?                  @db.VarChar(50)
-  confirmation_done      Boolean                  @default(false)
-  pass_updated           Boolean                  @default(false)
-  reschedule             Boolean                  @default(false)
-  rescheduled_at         DateTime?                @db.Timestamptz(6)
-  created_by             String?                  @db.VarChar(50)
-  updated_by             String?                  @db.VarChar(50)
-  created_at             DateTime                 @default(now()) @db.Timestamptz(6)
-  updated_at             DateTime                 @default(now()) @db.Timestamptz(6)
-  expert_masters         expert_masters?          @relation(fields: [expert_id], references: [expert_id], onDelete: NoAction, onUpdate: NoAction)
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model nest_pass {
-  pass_id          String                   @id @db.VarChar(30)
-  dashboard_banner String?                  @db.VarChar(500)
-  pop_up_banner    String?                  @db.VarChar(500)
-  area_name        String?                  @db.VarChar(100)
-  pass_type        String?                  @db.VarChar(50)
-  total_visits     Int?
-  price            Decimal                  @default(0) @db.Decimal(10, 2)
-  validity         String?                  @db.VarChar(50)
-  days             Int?
-  sequence         Int?
-  status           String                   @default("True") @db.VarChar(20)
-  expiry_date      DateTime?                @db.Timestamptz(6)
-  duration         Unsupported("interval")?
-  created_by       String?                  @db.VarChar(50)
-  updated_by       String?                  @db.VarChar(50)
-  created_at       DateTime                 @default(now()) @db.Timestamptz(6)
-  updated_at       DateTime                 @default(now()) @db.Timestamptz(6)
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model nest_service_master {
-  name              String   @db.VarChar(150)
-  price             Decimal  @default(0) @db.Decimal(10, 2)
-  image             String?  @db.VarChar(500)
-  status            String   @default("True") @db.VarChar(20)
-  service_id        String   @id @db.VarChar(30)
-  service_included  Json?
-  service_excluded  Json?
-  sequence          Int?
-  created_by        String?  @db.VarChar(50)
-  updated_by        String?  @db.VarChar(50)
-  created_at        DateTime @default(now()) @db.Timestamptz(6)
-  updated_at        DateTime @default(now()) @db.Timestamptz(6)
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model nestpass_booking {
-  customer_id             String                   @db.VarChar(30)
-  pass_id                 String                   @db.VarChar(30)
-  status                  Boolean                  @default(false)
-  remaining_visits        Int?
-  completed_visits        Int                      @default(0)
-  expired_on              DateTime?                @db.Timestamptz(6)
-  booking_id              String                   @id @db.VarChar(30)
-  total_visits            Int?
-  paid_amount             Decimal                  @default(0) @db.Decimal(10, 2)
-  razorpay_order_id       String?                  @db.VarChar(50)
-  duration                Unsupported("interval")?
-  wallet_usage            Decimal                  @default(0) @db.Decimal(10, 2)
-  validity_days           Int?
-  base_price              Decimal                  @default(0) @db.Decimal(10, 2)
-  paid_on                 DateTime?                @db.Timestamptz(6)
-  payment_method          String?                  @db.VarChar(30)
-  captured_amount         Decimal?                 @db.Decimal(10, 2)
-  razorpay_amount_id      String?                  @db.VarChar(50)
-  wallet_deduction_failed Boolean                  @default(false)
-  wallet_held             Decimal                  @default(0) @db.Decimal(10, 2)
-  created_by              String?                  @db.VarChar(50)
-  updated_by              String?                  @db.VarChar(50)
-  created_at              DateTime                 @default(now()) @db.Timestamptz(6)
-  updated_at              DateTime                 @default(now()) @db.Timestamptz(6)
-}
-
-model orders {
-  order_id                      String    @id @db.VarChar(50)
-  product_id                    String    @default("") @db.VarChar(50)
-  seller_id                     String    @default("") @db.VarChar(50)
-  status                        String    @default("") @db.VarChar(50)
-  items                         Json      @default("[]")
-  total_amount                  Decimal   @default(0) @db.Decimal(12, 2)
-  user_name                     String    @default("") @db.VarChar(150)
-  user_address                  String    @default("")
-  user_phone                    String    @default("") @db.VarChar(20)
-  user_email                    String    @default("") @db.VarChar(150)
-  payment_status                String    @default("") @db.VarChar(50)
-  tracking_id                   String    @default("") @db.VarChar(100)
-  mrp                           Decimal   @default(0) @db.Decimal(12, 2)
-  onsale_price                  Decimal   @default(0) @db.Decimal(12, 2)
-  discount                      Decimal   @default(0) @db.Decimal(12, 2)
-  gst                           Decimal   @default(0) @db.Decimal(12, 2)
-  estimated_delivery            DateTime? @db.Date
-  product_options               Json      @default("{}")
-  delivery_date                 DateTime? @db.Date
-  invoice_number                String    @default("") @db.VarChar(100)
-  return_and_exchange_date      DateTime? @db.Date
-  invoice                       String    @default("")
-  refund_status                 String    @default("") @db.VarChar(50)
-  reason                        String    @default("")
-  message                       String    @default("")
-  delivery_partner              String    @default("") @db.VarChar(100)
-  delivery_pin_code             String    @default("") @db.VarChar(10)
-  product_return                String    @default("") @db.VarChar(50)
-  exchange_order_id             String    @default("") @db.VarChar(50)
-  return_order_id               String    @default("") @db.VarChar(50)
-  return_date                   DateTime? @db.Date
-  exchange_date                 DateTime? @db.Date
-  return_exchange               String    @default("") @map("return/exchange")
-  hsn                           String    @default("") @db.VarChar(20)
-  razorpay_order_id             String    @default("") @db.VarChar(100)
-  payment_mode                  String    @default("") @db.VarChar(50)
-  delivery_fee                  Decimal   @default(0) @db.Decimal(12, 2)
-  product_image                 String    @default("")
-  cod_delivery_fee              Decimal   @default(0) @db.Decimal(12, 2)
-  quantity                      Int       @default(1)
-  payment_method                String    @default("") @db.VarChar(50)
-  is_delivery_charge_applicable Boolean   @default(false)
-  coupon_discount               Int       @default(0)
-  coupon_code                   String    @default("") @db.VarChar(50)
-  upi_delivery_fee              Decimal   @default(0) @db.Decimal(12, 2)
-  return_exchange_tracking_id   String    @default("") @db.VarChar(100)
-  return_order_tracking_id      String    @default("") @db.VarChar(100)
-  pick_up_address               String    @default("")
-  wallet_usage                  Decimal   @default(0) @db.Decimal(12, 2)
-  table_id                      String    @default("") @db.VarChar(50)
-  created_by                    String    @default("") @db.VarChar(100)
-  updated_by                    String    @default("") @db.VarChar(100)
-  created_at                    DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at                    DateTime  @default(now()) @db.Timestamptz(6)
-
-  @@index([created_at(sort: Desc)], map: "idx_orders_created_at")
-  @@index([seller_id], map: "idx_orders_seller_id")
-  @@index([status], map: "idx_orders_status")
-  @@index([user_email], map: "idx_orders_user_email")
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model recently_viewed_data {
-  user_email_id    String   @db.VarChar(150)
-  product_id       String   @db.Uuid
-  viewed_date_time DateTime @default(now()) @db.Timestamptz(6)
-  product_image    String?  @db.VarChar(500)
-  product_name     String?  @db.VarChar(255)
-  price            Decimal  @default(0) @db.Decimal(12, 2)
-  discount_price   Decimal  @default(0) @db.Decimal(12, 2)
-  device_id        String?  @db.VarChar(100)
-  device_type      String?  @db.VarChar(30)
-  model            String?  @db.VarChar(100)
-  status           Boolean  @default(true)
-  created_by       String?  @db.VarChar(50)
-  updated_by       String?  @db.VarChar(50)
-  created_at       DateTime @default(now()) @db.Timestamptz(6)
-  updated_at       DateTime @default(now()) @db.Timestamptz(6)
-
-  @@id([user_email_id, product_id])
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model reviews {
-  review_id    String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  product_id   String     @db.Uuid
-  user_id      String
-  rating       Int        @db.SmallInt
-  title        String?    @db.VarChar(150)
-  comment      String?
-  status       String?    @default("pending") @db.VarChar(20)
-  created_by   String?
-  updated_by   String?
-  created_at   DateTime?  @default(now()) @db.Timestamp(6)
-  updated_at   DateTime?  @default(now()) @db.Timestamp(6)
-  products     Product    @relation(fields: [product_id], references: [productId], onDelete: NoAction, onUpdate: NoAction)
-  user_masters UserMaster @relation(fields: [user_id], references: [userId], onDelete: NoAction, onUpdate: NoAction)
-
-  @@unique([user_id, product_id])
-  @@index([product_id, created_at], map: "idx_reviews_product")
-}
-
-model role_masters {
-  role_name   String   @db.VarChar(150)
-  role_code   String   @id @db.VarChar(30)
-  description String?  @db.VarChar(100)
-  is_active   Boolean  @default(false)
-  created_by  String?  @db.VarChar(50)
-  updated_by  String?  @db.VarChar(50)
-  created_at  DateTime @default(now()) @db.Timestamptz(6)
-  updated_at  DateTime @default(now()) @db.Timestamptz(6)
-}
-
-model role_module_masters {
-  role_id     String    @id @db.VarChar(30)
-  module_id   String    @db.VarChar(30)
-  is_active   Boolean   @default(false)
-  assigned_by String?   @db.VarChar(100)
-  assigned_at DateTime? @db.Timestamptz(6)
-  location_id String?   @db.VarChar(30)
-  created_by  String?   @db.VarChar(50)
-  updated_by  String?   @db.VarChar(50)
-  created_at  DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at  DateTime  @default(now()) @db.Timestamptz(6)
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model seller_campaigns {
-  id                           String                         @id @db.Uuid
-  seller_id                    String
-  platform_id                  String                         @db.VarChar(50)
-  name                         String                         @db.VarChar(120)
-  placement_type               String                         @default("both") @db.VarChar(30)
-  budget_type                  String                         @default("limited") @db.VarChar(10)
-  daily_budget                 Decimal?                       @db.Decimal(10, 2)
-  total_budget                 Decimal?                       @db.Decimal(12, 2)
-  start_date                   DateTime                       @db.Date
-  end_date                     DateTime?                      @db.Date
-  status                       String                         @default("draft") @db.VarChar(20)
-  rejection_reason             String?                        @db.VarChar(255)
-  approved_by                  String?
-  approved_at                  DateTime?                      @db.Timestamp(6)
-  deleted_at                   DateTime?                      @db.Timestamp(6)
-  created_at                   DateTime                       @default(now()) @db.Timestamp(6)
-  updated_at                   DateTime                       @default(now()) @db.Timestamp(6)
-  created_by                   String?
-  updated_by                   String?
-  campaign_charges             campaign_charges[]
-  campaign_performance         campaign_performance[]
-  campaign_product_performance campaign_product_performance[]
-  campaign_products            campaign_products[]
-  campaign_targets             campaign_targets[]
-  user_masters                 UserMaster                     @relation(fields: [seller_id], references: [userId], onDelete: NoAction, onUpdate: NoAction)
-
-  @@index([platform_id, status, start_date, end_date], map: "idx_scamp_active")
-  @@index([seller_id, status], map: "idx_scamp_seller")
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model seller_reviews {
-  id                     String   @id @db.VarChar(30)
-  seller_id              String   @db.VarChar(100)
-  seller_name            String   @db.VarChar(150)
-  user_id                String   @db.VarChar(100)
-  total_rating           Int      @default(0)
-  seller_average_rating  Int      @default(0)
-  followers              Int      @default(0)
-  products               Int      @default(0)
-  badge                  Boolean  @default(false)
-  status                 Boolean  @default(true)
-  package_rating         Int?
-  delivery_rating        Int?
-  communication_rating   Int?
-  product_quality_rating Int?
-  created_by             String?  @db.VarChar(50)
-  updated_by             String?  @db.VarChar(50)
-  created_at             DateTime @default(now()) @db.Timestamptz(6)
-  updated_at             DateTime @default(now()) @db.Timestamptz(6)
-}
-
-model ticket_attachments {
-  id              String           @id @db.Uuid
-  ticket_id       String           @db.Uuid
-  message_id      String?          @db.Uuid
-  file_url        String           @db.VarChar(500)
-  file_name       String?          @db.VarChar(255)
-  file_type       String?          @db.VarChar(50)
-  file_size       Int?
-  uploaded_by     String?
-  created_at      DateTime         @default(now()) @db.Timestamp(6)
-  updated_at      DateTime         @default(now()) @db.Timestamp(6)
-  created_by      String?
-  updated_by      String?
-  ticket_messages ticket_messages? @relation(fields: [message_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  tickets         tickets          @relation(fields: [ticket_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-}
-
-model ticket_categories {
-  id                                                 String               @id @db.Uuid
-  parent_id                                          String?              @db.Uuid
-  name                                               String               @db.VarChar(100)
-  requester_type                                     String               @db.VarChar(10)
-  platform_id                                        String?              @db.VarChar(50)
-  default_priority                                   String               @default("medium") @db.VarChar(10)
-  default_team                                       String?              @db.VarChar(30)
-  sla_policy_id                                      String?              @db.Uuid
-  requires_order                                     Boolean              @default(false)
-  sort_order                                         Int                  @default(0)
-  status                                             String               @default("active") @db.VarChar(10)
-  created_at                                         DateTime             @default(now()) @db.Timestamp(6)
-  updated_at                                         DateTime             @default(now()) @db.Timestamp(6)
-  created_by                                         String?
-  updated_by                                         String?
-  ticket_categories                                  ticket_categories?   @relation("ticket_categoriesToticket_categories", fields: [parent_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  other_ticket_categories                            ticket_categories[]  @relation("ticket_categoriesToticket_categories")
-  ticket_sla_policies                                ticket_sla_policies? @relation(fields: [sla_policy_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  tickets_tickets_category_idToticket_categories     tickets[]            @relation("tickets_category_idToticket_categories")
-  tickets_tickets_sub_category_idToticket_categories tickets[]            @relation("tickets_sub_category_idToticket_categories")
-}
-
-model ticket_history {
-  id         String   @id @db.Uuid
-  ticket_id  String   @db.Uuid
-  field      String   @db.VarChar(30)
-  old_value  String?  @db.VarChar(100)
-  new_value  String?  @db.VarChar(100)
-  changed_by String?
-  changed_at DateTime @default(now()) @db.Timestamp(6)
-  created_at DateTime @default(now()) @db.Timestamp(6)
-  updated_at DateTime @default(now()) @db.Timestamp(6)
-  created_by String?
-  updated_by String?
-  tickets    tickets  @relation(fields: [ticket_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-}
-
-model ticket_messages {
-  id                 String               @id @db.Uuid
-  ticket_id          String               @db.Uuid
-  sender_type        String               @db.VarChar(10)
-  sender_id          String?
-  message            String
-  is_internal        Boolean              @default(false)
-  created_at         DateTime             @default(now()) @db.Timestamp(6)
-  updated_at         DateTime             @default(now()) @db.Timestamp(6)
-  created_by         String?
-  updated_by         String?
-  ticket_attachments ticket_attachments[]
-  tickets            tickets              @relation(fields: [ticket_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-
-  @@index([ticket_id, created_at], map: "idx_tm_ticket")
-}
-
-model ticket_sla_policies {
-  id                  String              @id @db.Uuid
-  name                String              @db.VarChar(100)
-  requester_type      String?             @db.VarChar(10)
-  priority            String              @db.VarChar(10)
-  first_response_mins Int
-  resolution_mins     Int
-  business_hours_only Boolean             @default(true)
-  status              String              @default("active") @db.VarChar(10)
-  created_at          DateTime            @default(now()) @db.Timestamp(6)
-  updated_at          DateTime            @default(now()) @db.Timestamp(6)
-  created_by          String?
-  updated_by          String?
-  ticket_categories   ticket_categories[]
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model tickets {
-  id                                                           String               @id @db.Uuid
-  ticket_no                                                    String               @unique @db.VarChar(20)
-  platform_id                                                  String               @db.VarChar(50)
-  requester_type                                               String               @db.VarChar(10)
-  requester_user_id                                            String
-  seller_id                                                    String?
-  expert_id                                                    String?
-  category_id                                                  String               @db.Uuid
-  sub_category_id                                              String?              @db.Uuid
-  subject                                                      String               @db.VarChar(200)
-  description                                                  String
-  priority                                                     String               @default("medium") @db.VarChar(10)
-  status                                                       String               @default("open") @db.VarChar(25)
-  channel                                                      String               @default("app") @db.VarChar(15)
-  assigned_team                                                String?              @db.VarChar(30)
-  assigned_to                                                  String?
-  related_type                                                 String?              @db.VarChar(20)
-  related_id                                                   String?              @db.VarChar(50)
-  order_id                                                     String?              @db.Uuid
-  booking_id                                                   String?              @db.Uuid
-  against_user_id                                              String?
-  parent_ticket_id                                             String?              @db.Uuid
-  first_response_due_at                                        DateTime?            @db.Timestamp(6)
-  resolution_due_at                                            DateTime?            @db.Timestamp(6)
-  first_responded_at                                           DateTime?            @db.Timestamp(6)
-  resolved_at                                                  DateTime?            @db.Timestamp(6)
-  closed_at                                                    DateTime?            @db.Timestamp(6)
-  sla_breached                                                 Boolean              @default(false)
-  escalation_level                                             Int                  @default(0) @db.SmallInt
-  reopen_count                                                 Int                  @default(0) @db.SmallInt
-  resolution_type                                              String?              @db.VarChar(20)
-  resolution_note                                              String?
-  csat_rating                                                  Int?                 @db.SmallInt
-  csat_comment                                                 String?              @db.VarChar(500)
-  tags                                                         Json?                @db.Json
-  metadata                                                     Json?                @db.Json
-  deleted_at                                                   DateTime?            @db.Timestamp(6)
-  created_at                                                   DateTime             @default(now()) @db.Timestamp(6)
-  updated_at                                                   DateTime             @default(now()) @db.Timestamp(6)
-  created_by                                                   String?
-  updated_by                                                   String?
-  ticket_attachments                                           ticket_attachments[]
-  ticket_history                                               ticket_history[]
-  ticket_messages                                              ticket_messages[]
-  ticket_categories_tickets_category_idToticket_categories     ticket_categories    @relation("tickets_category_idToticket_categories", fields: [category_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  tickets                                                      tickets?             @relation("ticketsTotickets", fields: [parent_ticket_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  other_tickets                                                tickets[]            @relation("ticketsTotickets")
-  user_masters_tickets_requester_user_idTouser_masters         UserMaster           @relation("tickets_requester_user_idTouser_masters", fields: [requester_user_id], references: [userId], onDelete: NoAction, onUpdate: NoAction)
-  user_masters_tickets_seller_idTouser_masters                 UserMaster?          @relation("tickets_seller_idTouser_masters", fields: [seller_id], references: [userId], onDelete: NoAction, onUpdate: NoAction)
-  ticket_categories_tickets_sub_category_idToticket_categories ticket_categories?   @relation("tickets_sub_category_idToticket_categories", fields: [sub_category_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-
-  @@index([assigned_to, status], map: "idx_tk_assignee")
-  @@index([order_id], map: "idx_tk_order")
-  @@index([platform_id, assigned_team, status, priority], map: "idx_tk_queue")
-  @@index([related_type, related_id], map: "idx_tk_related")
-  @@index([requester_user_id, status, created_at(sort: Desc)], map: "idx_tk_requester")
-  @@index([status, resolution_due_at], map: "idx_tk_sla")
-}
-
-model user_address {
-  table_id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  user_id             String   @db.VarChar(50)
-  full_name           String?  @db.VarChar(100)
-  phone_number        String?  @db.VarChar(15)
-  society_id          String?  @db.VarChar(50)
-  address             String?  @db.VarChar(100)
-  territory           String?  @db.VarChar(100)
-  city                String?  @db.VarChar(50)
-  state               String?  @db.VarChar(50)
-  pincode             String?  @db.VarChar(15)
-  country             String?  @db.VarChar(50)
-  address_type        String?  @db.VarChar(50)
-  landmark            String?  @db.VarChar(100)
-  is_default          Boolean  @default(false)
-  latitude            Decimal? @db.Decimal
-  longitude           Decimal? @db.Decimal
-  not_accept_booking  Boolean  @default(false)
-  flat_no_floor_no    String?  @map("flat_no/floor_no") @db.VarChar(100)
-  building_tower_name String?  @map("building/tower_name") @db.VarChar(150)
-  user_email          String?  @db.VarChar(255)
-  darkhouse_id        String?  @db.VarChar
-  created_by          String?  @db.VarChar(50)
-  updated_by          String?  @db.VarChar(50)
-  created_at          DateTime @default(now()) @db.Timestamptz(6)
-  updated_at          DateTime @default(now()) @updatedAt @db.Timestamptz(6)
-  locality            String?  @db.VarChar(100)
-  @@index([user_id])
-}
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model user_cart {
-  cart_id                String   @id(map: "cart_pkey") @db.VarChar(30)
-  user_email_id          String   @db.VarChar(150)
-  product_id             String   @db.Uuid
-  variant_id             String   @default("") @db.VarChar(100)
-  quantity               Int      @default(1)
-  price_at_added_time    Decimal  @default(0) @db.Decimal(12, 2)
-  discount_at_added_time Decimal  @default(0) @db.Decimal(10, 2)
-  added_at               DateTime @default(now()) @db.Timestamptz(6)
-  product_image          String?  @db.VarChar(500)
-  product_name           String?  @db.VarChar(255)
-  save_for_later         Boolean  @default(false)
-  is_cart                Boolean  @default(true)
-  is_wishlist            Boolean  @default(false)
-  created_by             String?  @db.VarChar(50)
-  updated_by             String?  @db.VarChar(50)
-  created_at             DateTime @default(now()) @db.Timestamptz(6)
-  updated_at             DateTime @default(now()) @db.Timestamptz(6)
-}
-
-model user_role_and_locations {
-  user_role_id String    @id @db.VarChar(30)
-  user_id      String    @db.VarChar(30)
-  role_code    String    @db.VarChar(30)
-  role_name    String?   @db.VarChar(50)
-  status       Boolean   @default(false)
-  assigned_by  String?   @db.VarChar(100)
-  assigned_at  DateTime? @db.Timestamptz(6)
-  location_id  String?   @db.VarChar(30)
-  area_name    String?   @db.VarChar(50)
-  created_by   String?   @db.VarChar(50)
-  updated_by   String?   @db.VarChar(50)
-  created_at   DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at   DateTime  @default(now()) @db.Timestamptz(6)
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model wallet {
-  wallet_id           String                @id @db.VarChar(30)
-  user_email_id       String                @unique @db.VarChar(150)
-  balance             Decimal               @default(0) @db.Decimal(12, 2)
-  currency            String                @default("INR") @db.VarChar(3)
-  status              Boolean               @default(true)
-  created_by          String?               @db.VarChar(50)
-  updated_by          String?               @db.VarChar(50)
-  created_at          DateTime              @default(now()) @db.Timestamptz(6)
-  updated_at          DateTime              @default(now()) @db.Timestamptz(6)
-  wallet_transactions wallet_transactions[]
-}
-
-/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-model wallet_transactions {
-  id                     String   @id @db.VarChar(30)
-  wallet_id              String   @db.VarChar(30)
-  type                   String   @db.VarChar(20)
-  amount                 Decimal  @db.Decimal(12, 2)
-  currency               String   @default("INR") @db.VarChar(3)
-  balance_before         Decimal  @db.Decimal(12, 2)
-  balance_after          Decimal  @db.Decimal(12, 2)
-  status                 String   @default("pending") @db.VarChar(20)
-  reference_id           String?  @db.VarChar(50)
-  purpose                String?  @db.VarChar(100)
-  gateway_transaction_id String?  @db.VarChar(100)
-  related_transaction_id String?  @db.VarChar(30)
-  meta_description       String?
-  meta_data              Json     @default("{}")
-  initiated_by           String?  @db.VarChar(50)
-  idempotency_key        String   @unique @db.VarChar(100)
-  created_by             String?  @db.VarChar(50)
-  updated_by             String?  @db.VarChar(50)
-  created_at             DateTime @default(now()) @db.Timestamptz(6)
-  updated_at             DateTime @default(now()) @db.Timestamptz(6)
-  wallet                 wallet   @relation(fields: [wallet_id], references: [wallet_id], onDelete: NoAction, onUpdate: NoAction)
-}
+  generator client {
+    provider        = "prisma-client"
+    output          = "../src/generated/prisma"
+    previewFeatures = ["partialIndexes"]
+    moduleFormat    = "cjs"
+  }
+
+  datasource db {
+    provider = "postgresql"
+  }
+
+  model Category {
+    id                      String    @id @default(uuid())
+    name                    String
+    slug                    String    @unique
+    image                   String?
+    isActive                Boolean   @default(true)
+    createdAt               DateTime  @default(now())
+    updatedAt               DateTime  @updatedAt
+    products                Product[] @relation("CategoryProducts")
+    similarCategoryProducts Product[] @relation("SimilarCategoryProducts")
+  }
+
+  model Product {
+    sellerId                 String?     @map("seller_id") @db.VarChar(100)
+    categoryId               String      @map("category_id") @db.VarChar(100)
+    productId                String      @id @default(dbgenerated("gen_random_uuid()")) @map("product_id") @db.Uuid
+    productName              String      @map("product_name") @db.VarChar(255)
+    categoryName             String?     @map("category_name") @db.VarChar(150)
+    productCoverImage        String?     @map("product_cover_image")
+    productImages            Json?       @default("[]") @map("product_images")
+    sku                      String?     @map("sku") @db.VarChar(100)
+    shippingWeight           Decimal?    @map("shipping_weight") @db.Decimal(10, 2)
+    brand                    String?     @map("brand") @db.VarChar(150)
+    status                   Boolean?    @default(true) @map("status")
+    productOptions           Json?       @default("[]") @map("product_options")
+    price                    Decimal     @map("price") @db.Decimal(12, 2)
+    productType              String?     @map("product_type") @db.VarChar(100)
+    discount                 Decimal?    @default(0) @map("discount") @db.Decimal(10, 2)
+    manageVariants           Boolean?    @default(false) @map("manage_variants")
+    ribbon                   String?     @map("ribbon") @db.VarChar(100)
+    trackInventory           Boolean?    @default(true) @map("track_inventory")
+    variantPrice             Json?       @default("[]") @map("variant_price")
+    productSpecification     Json?       @default("{}") @map("product_specification")
+    influencerBranding       Boolean?    @default(false) @map("influencer_branding")
+    is_active_ad             Boolean?    @default(false)
+    subcategoryName          String?     @map("subcategory_name") @db.VarChar(150)
+    subcategoryId            String?     @map("subcategory_id") @db.VarChar(100)
+    haatzaVerified           Boolean?    @default(false) @map("haatza_verified")
+    promotionalImages        Json?       @default("[]") @map("promotional_images")
+    paymentType              String?     @map("payment_type") @db.VarChar(100)
+    returnPolicy             String?     @map("return_policy")
+    deliveryCharges          Boolean?    @default(false) @map("delivery_charges")
+    sizeChart                String?     @map("size_chart")
+    priorityScore            Int?        @default(0) @map("priority_score")
+    averageCpc               Decimal?    @default(0) @map("average_cpc") @db.Decimal(12, 2)
+    reach                    BigInt?     @default(0) @map("reach")
+    impression               BigInt?     @default(0) @map("impression")
+    clicks                   BigInt?     @default(0) @map("clicks")
+    sales                    BigInt?     @default(0) @map("sales")
+    revenue                  Decimal?    @default(0) @map("revenue") @db.Decimal(14, 2)
+    sellerPincode            String?     @map("seller_pincode") @db.VarChar(6)
+    isGstSeller              Boolean?    @default(false) @map("is_gst_seller")
+    searchKeyword            String[]    @default([]) @map("search_keyword")
+    is_sell_and_earn         Boolean?    @default(false)
+    sellAndEarnCommission    Int?        @default(0) @map("is_sell_and_earn_commission")
+    isDomestic               Boolean?    @default(true) @map("is_domestic")
+    businessState            String?     @map("business_state") @db.VarChar(100)
+    businessStateCode        String?     @map("business_state_code") @db.VarChar(20)
+    salesTerritoryType       String?     @map("sales_territory_type") @db.VarChar(100)
+    businessRegistrationType String?     @map("business_registration_type") @db.VarChar(100)
+    gstNo                    String?     @map("gst_no") @db.VarChar(15)
+    panNumber                String?     @map("pan_number") @db.VarChar(10)
+    codPrice                 Decimal?    @map("cod_price") @db.Decimal(12, 2)
+    upi_price                Int         @default(0)
+    mrp                      Decimal?    @map("mrp") @db.Decimal(12, 2)
+    onSalePrice              Decimal?    @map("onsale_price") @db.Decimal(12, 2)
+    upiPaymentDiscount       Decimal?    @map("upi_payment_discount") @db.Decimal(10, 2)
+    campaignId               String?     @map("campaign_id") @db.VarChar(100)
+    similarCategoryId        String?     @map("similar_category_id") @db.VarChar(100)
+    productHighlights        Json?       @default("[]") @map("product_highlights")
+    isHaatzaLite             Boolean?    @default(false) @map("is_haatzalite")
+    warehouseId              String?     @map("warehouse_id") @db.VarChar(100)
+    warehousePincode         String?     @map("warehouse_pincode") @db.VarChar(6)
+    isGlobalMaster           Boolean     @default(false) @map("is_global_master")
+    rating                   Decimal?    @map("rating") @db.Decimal(3, 2)
+    createdBy                String?     @map("created_by") @db.VarChar(50)
+    updatedBy                String?     @map("updated_by") @db.VarChar(50)
+    createdAt                DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+    updatedAt                DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+    cgst                     Decimal     @default(0) @db.Decimal(5, 2)
+    sgst                     Decimal     @default(0) @db.Decimal(5, 2)
+    igst                     Decimal     @default(0) @db.Decimal(5, 2)
+    category                 Category    @relation("CategoryProducts", fields: [categoryId], references: [id])
+    seller                   UserMaster? @relation(fields: [sellerId], references: [sellerId])
+    similarCategory          Category?   @relation("SimilarCategoryProducts", fields: [similarCategoryId], references: [id])
+    reviews                  reviews[]
+
+    @@index([sellerId])
+    @@index([categoryId])
+    @@index([campaignId])
+    @@index([warehouseId])
+    @@index([sku])
+    @@index([status])
+    @@index([subcategoryId], map: "products_subcategoryId_idx")
+    @@map("products")
+  }
+
+  model UserMaster {
+    userId                                          String               @id @default(uuid())
+    name                                            String
+    email                                           String               @unique
+    phoneNumber                                     String               @unique
+    password                                        String
+    fcmToken                                        String?
+    referralCode                                    String               @unique
+    referredByCode                                  String?
+    isHaatzaEmployee                                Boolean              @default(false)
+    isSeller                                        Boolean              @default(false)
+    status                                          Boolean              @default(true)
+    isNestExpert                                    Boolean              @default(false)
+    isReseller                                      Boolean              @default(false)
+    sellerId                                        String?              @unique
+    sellerAddress1                                  String?
+    sellerAddress2                                  String?
+    city                                            String?
+    state                                           String?
+    country                                         String?
+    pinCode                                         String?
+    sellerPickupAddress                             String?
+    pickupLocationId                                String?
+    sellerOnboardedAt                               DateTime?
+    latitude                                        Decimal?             @db.Decimal(10, 8)
+    longitude                                       Decimal?             @db.Decimal(11, 8)
+    bankName                                        String?
+    accountHolderName                               String?
+    accountNumber                                   String?
+    ifscCode                                        String?
+    accountManager                                  String?
+    gstin                                           String?
+    companyName                                     String?
+    panNumber                                       String?
+    isGSTRegistered                                 Boolean              @default(false)
+    createdAt                                       DateTime             @default(now())
+    updatedAt                                       DateTime             @updatedAt
+    createdBy                                       String?              @map("created_by")
+    updatedBy                                       String?              @map("updated_by")
+    campaign_charges                                campaign_charges[]
+    passwordResetTokens                             PasswordResetToken[]
+    products                                        Product[]
+    refreshTokens                                   RefreshToken[]
+    reviews                                         reviews[]
+    seller_campaigns                                seller_campaigns[]
+    tickets_tickets_requester_user_idTouser_masters tickets[]            @relation("tickets_requester_user_idTouser_masters")
+    tickets_tickets_seller_idTouser_masters         tickets[]            @relation("tickets_seller_idTouser_masters")
+
+    @@map("user_masters")
+  }
+
+  model PasswordResetToken {
+    id        String     @id @default(uuid())
+    userId    String     @map("user_id")
+    tokenHash String     @unique @map("token_hash") @db.VarChar(64)
+    expiresAt DateTime   @map("expires_at")
+    usedAt    DateTime?  @map("used_at")
+    createdAt DateTime   @default(now()) @map("created_at")
+    user      UserMaster @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+    @@index([userId])
+    @@index([expiresAt])
+    @@map("password_reset_tokens")
+  }
+
+  model RefreshToken {
+    id        String     @id @default(uuid())
+    userId    String     @map("user_id")
+    tokenHash String     @unique @map("token_hash")
+    expiresAt DateTime   @map("expires_at")
+    isRevoked Boolean    @default(false) @map("is_revoked")
+    createdAt DateTime   @default(now()) @map("created_at")
+    updatedAt DateTime   @updatedAt @map("updated_at")
+    createdBy String?    @map("created_by")
+    updatedBy String?    @map("updated_by")
+    user      UserMaster @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+    @@index([userId])
+    @@map("refresh_tokens")
+  }
+
+  model Dashboard {
+    widgetId      String   @map("widget_id")
+    widgetName    String   @map("widget_name")
+    placement     String   @default("HOME") @map("placement")
+    sequence      Int      @default(0) @map("sequence")
+    territory     String   @default("ALL") @map("territory")
+    items         Json     @default("[]") @map("items")
+    categoryId    String   @default("") @map("category_id")
+    darkhouseId   String   @default("") @map("darkhouse_id")
+    effectiveFrom DateTime @default(now()) @map("effective_from") @db.Timestamptz(6)
+    effectiveTo   DateTime @default(dbgenerated("'2099-12-31 23:59:59+00'::timestamp with time zone")) @map("effective_to") @db.Timestamptz(6)
+    status        Boolean  @default(true) @map("status")
+    module        String   @map("module")
+    createdBy     String   @default("SYSTEM") @map("created_by")
+    updatedBy     String   @default("SYSTEM") @map("updated_by")
+    createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+    updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+    id            String   @id @default(dbgenerated("gen_random_uuid()")) @map("id") @db.Uuid
+
+    @@index([placement, sequence])
+    @@index([module, status, sequence, createdAt], map: "dashboard_module_status_seq_idx")
+    @@index([territory])
+    @@index([darkhouseId], map: "dashboard_warehouse_id_idx")
+    @@index([effectiveFrom, effectiveTo], map: "dashboard_effective_dates_idx")
+    @@index([items], map: "dashboard_items_gin_idx", type: Gin)
+    @@map("dashboard")
+  }
+
+  model OtpStorage {
+    id          String    @id @default(uuid())
+    phoneNumber String    @map("phone_number") @db.VarChar(15)
+    otpHash     String    @map("otp_hash") @db.VarChar(128)
+    otpCode     String?   @map("otp_code") @db.VarChar(255)
+    purpose     String    @default("login") @map("purpose") @db.VarChar(50)
+    expiresAt   DateTime  @map("expires_at")
+    isVerified  Boolean   @default(false) @map("is_verified")
+    attempts    Int       @default(0) @map("attempts")
+    verifiedAt  DateTime? @map("verified_at")
+    createdAt   DateTime  @default(now()) @map("created_at")
+    updatedAt   DateTime  @updatedAt @map("updated_at")
+
+    @@index([phoneNumber])
+    @@index([phoneNumber, purpose])
+    @@index([expiresAt])
+    @@map("otp_storage")
+  }
+
+  model AreaMaster {
+    areaName       String   @id @map("area_name") @db.VarChar(100)
+    city           String?  @map("city") @db.VarChar(100)
+    state          String?  @map("state") @db.VarChar(100)
+    country        String?  @map("country") @db.VarChar(100)
+    pinCode        String?  @map("pin_code") @db.VarChar(10)
+    status         Boolean  @default(true) @map("status")
+    latitude       Decimal? @map("latitude") @db.Decimal(9, 6)
+    longitude      Decimal? @map("longitude") @db.Decimal(9, 6)
+    coverageRadius Decimal? @map("coverage_radius") @db.Decimal(6, 2)
+    expertCount    Int      @default(0) @map("expert_count")
+    searchKey      String?  @map("search_key") @db.VarChar(150)
+    surgeField     Decimal  @default(1.00) @map("surge_field") @db.Decimal(8, 2)
+    workingHours   String?  @map("working_hours") @db.VarChar(50)
+    acceptBooking  Boolean  @default(false) @map("accept_booking")
+    priorityArea   Boolean  @default(false) @map("priority_area")
+    createdBy      String?  @map("created_by") @db.VarChar(50)
+    updatedBy      String?  @map("updated_by") @db.VarChar(50)
+    createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+    updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+    @@index([status, city], map: "idx_area_master_status_city")
+    @@map("area_master")
+  }
+
+  model NestDuration {
+    duration            Int      @map("duration")
+    displayTime         String?  @map("display_time") @db.VarChar(50)
+    sequence            Int?     @map("sequence")
+    price               Decimal  @default(0) @map("price") @db.Decimal(10, 2)
+    status              Boolean  @default(true) @map("status")
+    badge               String?  @map("badge") @db.VarChar(50)
+    areaName            String   @map("area_name") @db.VarChar(100)
+    firstTimeUserPrice  Decimal? @map("first_time_user_price") @db.Decimal(10, 2)
+    secondTimeUserPrice Decimal? @map("second_time_user_price") @db.Decimal(10, 2)
+    regularUserPrice    Decimal? @map("regular_user_price") @db.Decimal(10, 2)
+    createdBy           String?  @map("created_by") @db.VarChar(50)
+    updatedBy           String?  @map("updated_by") @db.VarChar(50)
+    createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+    updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+    @@id([duration, areaName])
+    @@index([areaName], map: "idx_nest_duration_area_name")
+    @@map("nest_duration")
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model widget_master {
+    widget_id      String    @id @db.VarChar(30)
+    widget_code    String    @unique @db.VarChar(50)
+    widget_name    String    @db.VarChar(150)
+    description    String?
+    status         Boolean   @default(true)
+    effective_from DateTime? @db.Timestamptz(6)
+    effective_to   DateTime? @db.Timestamptz(6)
+    required_data  Json      @default("{}")
+    created_by     String?   @db.VarChar(50)
+    created_at     DateTime  @default(now()) @db.Timestamptz(6)
+    updated_by     String?   @db.VarChar(50)
+    updated_at     DateTime  @default(now()) @db.Timestamptz(6)
+  }
+
+  model app_bar_categories {
+    category_id              String    @id @db.Uuid
+    category_name            String?   @db.VarChar(100)
+    app_bar_image            String?   @db.VarChar(500)
+    app_bar_primary_colour   String?   @db.VarChar(50)
+    app_bar_secondary_colour String?   @db.VarChar(50)
+    text_colour              String?   @db.VarChar(50)
+    darkhouse_id             String    @db.VarChar(50)
+    is_background_image      Boolean   @default(false)
+    module                   String?   @db.VarChar(50)
+    territory                String?   @db.VarChar(50)
+    effective_from           DateTime? @db.Timestamptz(6)
+    effective_to             DateTime? @db.Timestamptz(6)
+    created_by               String?   @db.VarChar(50)
+    updated_by               String?   @db.VarChar(50)
+    created_at               DateTime  @default(now()) @db.Timestamptz(6)
+    updated_at               DateTime  @default(now()) @db.Timestamptz(6)
+    category_image           String?   @db.VarChar(500)
+    sequence                 Int?
+    placement                String    @default("mobile app") @db.VarChar(50)
+  }
+
+  model darkhouse_master {
+    darkhouse_id                    String    @id @db.VarChar(30)
+    darkhouse_name                  String    @db.VarChar(100)
+    darkhouse_type                  String?   @db.VarChar(500)
+    franchise_code                  String?   @db.VarChar(50)
+    owner_code                      String?   @db.VarChar(50)
+    contact_phone                   String?   @db.VarChar(15)
+    email                           String    @db.VarChar(255)
+    address_line_1                  String    @db.VarChar(255)
+    address_line_2                  String?   @db.VarChar(255)
+    city                            String?   @db.VarChar(100)
+    state                           String?   @db.VarChar(100)
+    pincode                         String?   @db.VarChar(10)
+    latitude                        Decimal?  @db.Decimal(10, 7)
+    longitude                       Decimal?  @db.Decimal(10, 7)
+    service_radius_km               Decimal?  @db.Decimal(10, 2)
+    status                          Boolean   @default(true)
+    start_time                      DateTime? @db.Time(6)
+    end_time                        DateTime? @db.Time(6)
+    account_manager                 String?   @db.VarChar(100)
+    manager_phone                   String?   @db.VarChar(15)
+    accept_orders                   Boolean   @default(true)
+    created_by                      String?   @db.VarChar(50)
+    updated_by                      String?   @db.VarChar(50)
+    created_at                      DateTime  @default(now()) @db.Timestamptz(6)
+    updated_at                      DateTime  @default(now()) @db.Timestamptz(6)
+    surge_active                    Boolean   @default(false)
+    new_user_delivery_surge_fee     Decimal   @default(0) @db.Decimal(10, 2)
+    second_user_delivery_surge_fee  Decimal   @default(0) @db.Decimal(10, 2)
+    regular_user_delivery_surge_fee Decimal   @default(0) @db.Decimal(10, 2)
+    surge_free_delivery_limit       Decimal   @default(0) @db.Decimal(10, 2)
+  }
+
+  model SocietyMaster {
+    societyId   BigInt   @id @default(autoincrement()) @map("society_id")
+    name        String   @db.VarChar(150)
+    slug        String   @unique(map: "uq_society_master_slug", where: raw("((slug)::text <> ''::text)")) @default("") @db.VarChar(160)
+    city        String   @db.VarChar(80)
+    state       String   @db.VarChar(80)
+    pincode     String   @db.VarChar(10)
+    locality    String   @default("") @db.VarChar(100)
+    addressLine String   @default("") @map("address_line") @db.VarChar(250)
+    isActive    Boolean  @default(true) @map("is_active")
+    tableId     String   @default("") @map("table_id") @db.VarChar(50)
+    createdBy   String   @default("") @map("created_by") @db.VarChar(100)
+    updatedBy   String   @default("") @map("updated_by") @db.VarChar(100)
+    createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+    updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+    polygon     Json[]
+    services    String[]
+
+    @@index([city, pincode], map: "idx_society_master_city_pincode")
+    @@map("society_master")
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model campaign {
+    campaign_id     String    @id @db.VarChar(100)
+    seller_id       String    @db.VarChar(100)
+    campaign_type   String    @db.VarChar(50)
+    product_id      String    @db.Uuid
+    campaign_title  String    @db.VarChar(255)
+    start_date_time DateTime  @db.Timestamptz(6)
+    end_date_time   DateTime? @db.Timestamptz(6)
+    daily_budget    Decimal   @default(0) @db.Decimal(12, 2)
+    priority_score  Int       @default(0)
+    status          Boolean   @default(true)
+    average_cpc     Decimal   @default(0) @db.Decimal(12, 2)
+    average_cps     Decimal   @default(0) @db.Decimal(12, 2)
+    created_by      String?   @db.VarChar(50)
+    updated_by      String?   @db.VarChar(50)
+    created_at      DateTime  @default(now()) @db.Timestamptz(6)
+    updated_at      DateTime  @default(now()) @db.Timestamptz(6)
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model campaign_charge_config {
+    id                    String                  @id @db.Uuid
+    platform_id           String?                 @db.VarChar(50)
+    category_id           String?                 @db.Uuid
+    name                  String                  @db.VarChar(120)
+    price_basis           String                  @default("unit_price") @db.VarChar(15)
+    min_daily_budget      Decimal                 @default(99) @db.Decimal(10, 2)
+    gst_percent           Decimal                 @default(0) @db.Decimal(5, 2)
+    rounding_mode         String                  @default("round") @db.VarChar(10)
+    decimal_places        Int                     @default(2) @db.SmallInt
+    status                String                  @default("draft") @db.VarChar(10)
+    effective_from        DateTime                @db.Timestamp(6)
+    effective_to          DateTime?               @db.Timestamp(6)
+    approved_by           String?
+    created_at            DateTime                @default(now()) @db.Timestamp(6)
+    updated_at            DateTime                @default(now()) @db.Timestamp(6)
+    created_by            String?
+    updated_by            String?
+    campaign_charge_slabs campaign_charge_slabs[]
+    campaign_charges      campaign_charges[]
+
+    @@index([platform_id, category_id, status, effective_from, effective_to], map: "idx_ccc_lookup")
+  }
+
+  model campaign_charge_config_audit {
+    id          String   @id @db.Uuid
+    config_id   String   @db.Uuid
+    slab_id     String?  @db.Uuid
+    old_percent Decimal? @db.Decimal(5, 2)
+    new_percent Decimal? @db.Decimal(5, 2)
+    reason      String?  @db.VarChar(255)
+    changed_by  String
+    changed_at  DateTime @default(now()) @db.Timestamp(6)
+    created_at  DateTime @default(now()) @db.Timestamp(6)
+    updated_at  DateTime @default(now()) @db.Timestamp(6)
+    created_by  String?
+    updated_by  String?
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model campaign_charge_slabs {
+    id                     String                 @id @db.Uuid
+    config_id              String                 @db.Uuid
+    min_price              Decimal                @db.Decimal(10, 2)
+    max_price              Decimal?               @db.Decimal(10, 2)
+    charge_percent         Decimal                @db.Decimal(5, 2)
+    min_charge_amount      Decimal?               @db.Decimal(10, 2)
+    max_charge_amount      Decimal?               @db.Decimal(10, 2)
+    created_at             DateTime               @default(now()) @db.Timestamp(6)
+    updated_at             DateTime               @default(now()) @db.Timestamp(6)
+    created_by             String?
+    updated_by             String?
+    campaign_charge_config campaign_charge_config @relation(fields: [config_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+    campaign_charges       campaign_charges[]
+
+    @@index([config_id, min_price, max_price], map: "idx_ccs_lookup")
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model campaign_charges {
+    id                     String                 @id @db.Uuid
+    campaign_id            String                 @db.Uuid
+    seller_id              String
+    product_id             String                 @db.Uuid
+    order_id               String                 @db.Uuid
+    order_item_id          String                 @db.Uuid
+    quantity               Int
+    unit_price             Decimal                @db.Decimal(10, 2)
+    item_amount            Decimal                @db.Decimal(10, 2)
+    charge_config_id       String                 @db.Uuid
+    charge_slab_id         String                 @db.Uuid
+    charge_percent         Decimal                @db.Decimal(5, 2)
+    charge_amount          Decimal                @db.Decimal(10, 2)
+    gst_percent            Decimal                @default(0) @db.Decimal(5, 2)
+    gst_amount             Decimal                @default(0) @db.Decimal(10, 2)
+    status                 String                 @default("pending") @db.VarChar(10)
+    settlement_id          String?                @db.Uuid
+    click_id               String?                @db.VarChar(64)
+    attributed_at          DateTime               @db.Timestamp(6)
+    charge_date            DateTime               @db.Date
+    confirmed_at           DateTime?              @db.Timestamp(6)
+    reversed_at            DateTime?              @db.Timestamp(6)
+    reverse_reason         String?                @db.VarChar(100)
+    created_at             DateTime               @default(now()) @db.Timestamp(6)
+    updated_at             DateTime               @default(now()) @db.Timestamp(6)
+    created_by             String?
+    updated_by             String?
+    seller_campaigns       seller_campaigns       @relation(fields: [campaign_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+    campaign_charge_config campaign_charge_config @relation(fields: [charge_config_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+    campaign_charge_slabs  campaign_charge_slabs  @relation(fields: [charge_slab_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+    user_masters           UserMaster             @relation(fields: [seller_id], references: [userId], onDelete: NoAction, onUpdate: NoAction)
+
+    @@unique([order_item_id, campaign_id])
+    @@index([campaign_id, charge_date, status], map: "idx_cc_budget")
+    @@index([order_id], map: "idx_cc_order")
+    @@index([seller_id, status, settlement_id], map: "idx_cc_settle")
+  }
+
+  model campaign_performance {
+    campaign_id       String           @db.Uuid
+    stat_date         DateTime         @db.Date
+    impressions       Int              @default(0)
+    clicks            Int              @default(0)
+    orders            Int              @default(0)
+    units_sold        Int              @default(0)
+    sales_amount      Decimal          @default(0) @db.Decimal(12, 2)
+    charges_accrued   Decimal          @default(0) @db.Decimal(12, 2)
+    charges_reversed  Decimal          @default(0) @db.Decimal(12, 2)
+    budget_cap_hit_at DateTime?        @db.Timestamp(6)
+    created_at        DateTime         @default(now()) @db.Timestamp(6)
+    updated_at        DateTime         @default(now()) @db.Timestamp(6)
+    created_by        String?
+    updated_by        String?
+    seller_campaigns  seller_campaigns @relation(fields: [campaign_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+    @@id([campaign_id, stat_date])
+  }
+
+  model campaign_product_performance {
+    campaign_id      String           @db.Uuid
+    product_id       String           @db.Uuid
+    stat_date        DateTime         @db.Date
+    impressions      Int              @default(0)
+    clicks           Int              @default(0)
+    orders           Int              @default(0)
+    units_sold       Int              @default(0)
+    sales_amount     Decimal          @default(0) @db.Decimal(12, 2)
+    charges_accrued  Decimal          @default(0) @db.Decimal(12, 2)
+    avg_position     Decimal?         @db.Decimal(5, 2)
+    created_at       DateTime         @default(now()) @db.Timestamp(6)
+    updated_at       DateTime         @default(now()) @db.Timestamp(6)
+    created_by       String?
+    updated_by       String?
+    seller_campaigns seller_campaigns @relation(fields: [campaign_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+    @@id([campaign_id, product_id, stat_date])
+  }
+
+  model campaign_products {
+    id               String           @id @db.Uuid
+    campaign_id      String           @db.Uuid
+    product_id       String           @db.Uuid
+    bid_boost        Decimal          @default(0) @db.Decimal(5, 2)
+    status           String           @default("active") @db.VarChar(10)
+    created_at       DateTime         @default(now()) @db.Timestamp(6)
+    updated_at       DateTime         @default(now()) @db.Timestamp(6)
+    created_by       String?
+    updated_by       String?
+    seller_campaigns seller_campaigns @relation(fields: [campaign_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+    @@unique([campaign_id, product_id])
+    @@index([product_id, status], map: "idx_cp_product")
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model campaign_targets {
+    id               String           @id @db.Uuid
+    campaign_id      String           @db.Uuid
+    target_type      String           @db.VarChar(10)
+    category_id      String?          @db.Uuid
+    keyword          String?          @db.VarChar(100)
+    created_at       DateTime         @default(now()) @db.Timestamp(6)
+    updated_at       DateTime         @default(now()) @db.Timestamp(6)
+    created_by       String?
+    updated_by       String?
+    seller_campaigns seller_campaigns @relation(fields: [campaign_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+    @@index([campaign_id], map: "idx_ct_campaign")
+    @@index([category_id], map: "idx_ct_category")
+    @@index([keyword], map: "idx_ct_keyword")
+  }
+
+  model category_Masters {
+    category_id String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+    name        String  @db.VarChar(255)
+    slug        String  @unique @db.VarChar(255)
+    page_url    String?
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model coupon_usages {
+    id                    String    @id @db.VarChar(30)
+    coupon_id             String    @db.VarChar(30)
+    coupon_code           String    @db.VarChar(50)
+    user_id               String    @db.VarChar(100)
+    order_id              String?   @db.VarChar(30)
+    platform_id           String?   @db.VarChar(100)
+    discount_amount       Decimal   @default(0) @db.Decimal(10, 2)
+    order_amount          Decimal   @default(0) @db.Decimal(12, 2)
+    status                String    @default("used") @db.VarChar(20)
+    used_at               DateTime  @default(now()) @db.Timestamptz(6)
+    discount_type         String?   @db.VarChar(20)
+    applied_to            String?   @db.VarChar(50)
+    payment_mode          String?   @db.VarChar(30)
+    funded_by             String?   @db.VarChar(30)
+    platform_share        Decimal   @default(0) @db.Decimal(10, 2)
+    vendor_share          Decimal   @default(0) @db.Decimal(10, 2)
+    vendor_id             String?   @db.VarChar(100)
+    wallet_transaction_id String?   @db.VarChar(30)
+    reverted_at           DateTime? @db.Timestamptz(6)
+    revert_reason         String?
+    device_id             String?   @db.VarChar(100)
+    ip_id                 String?   @db.VarChar(45)
+    created_by            String?   @db.VarChar(50)
+    updated_by            String?   @db.VarChar(50)
+    created_at            DateTime  @default(now()) @db.Timestamptz(6)
+    updated_at            DateTime  @default(now()) @db.Timestamptz(6)
+    coupons               coupons   @relation(fields: [coupon_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model coupons {
+    id                      String          @id @db.VarChar(30)
+    code                    String          @unique @db.VarChar(50)
+    title                   String          @db.VarChar(150)
+    description             String?
+    discount_type           String          @db.VarChar(20)
+    discount_value          Decimal         @db.Decimal(10, 2)
+    maximum_discount_amount Decimal?        @db.Decimal(10, 2)
+    minimum_order_value     Decimal         @default(0) @db.Decimal(10, 2)
+    applies_to              String?         @db.VarChar(50)
+    payment_mode            String?         @db.VarChar(30)
+    valid_from              DateTime?       @db.Timestamptz(6)
+    valid_to                DateTime?       @db.Timestamptz(6)
+    total_usage_limit       Int?
+    per_user_limit          Int?
+    used_count              Int             @default(0)
+    status                  Boolean         @default(true)
+    type                    String?         @db.VarChar(30)
+    deleted_at              DateTime?       @db.Timestamptz(6)
+    created_by              String?         @db.VarChar(50)
+    updated_by              String?         @db.VarChar(50)
+    created_at              DateTime        @default(now()) @db.Timestamptz(6)
+    updated_at              DateTime        @default(now()) @db.Timestamptz(6)
+    coupon_image            String?
+    coupon_usages           coupon_usages[]
+  }
+
+  /// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
+  model dashboard_backup_20261130 {
+    widget_id            String?
+    widget_name          String?
+    widget_redirect_to   String?
+    placement            String?
+    sequence             Int?
+    territory            String?
+    items                Json?
+    product_id           String?
+    category_id          String?
+    warehouse_id         String?
+    redirect_category_id String?
+    redirect_product_id  String?
+    effective_from       DateTime? @db.Timestamptz(6)
+    effective_to         DateTime? @db.Timestamptz(6)
+    status               Boolean?
+    module               String?
+    created_by           String?
+    updated_by           String?
+    created_at           DateTime? @db.Timestamptz(6)
+    updated_at           DateTime? @db.Timestamptz(6)
+
+    @@ignore
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model delivery_rates {
+    id                    String    @id @db.VarChar(30)
+    zone_id               String    @db.VarChar(30)
+    minimum_weight_kg     Decimal   @default(0) @db.Decimal(8, 3)
+    maximum_weight_kg     Decimal   @db.Decimal(8, 3)
+    prepaid_charges       Decimal   @default(0) @db.Decimal(10, 2)
+    cod_charges           Decimal   @default(0) @db.Decimal(10, 2)
+    cod_charge_percentage Decimal   @default(0) @db.Decimal(5, 2)
+    status                Boolean   @default(true)
+    effective_from        DateTime? @db.Timestamptz(6)
+    effective_to          DateTime? @db.Timestamptz(6)
+    created_by            String?   @db.VarChar(50)
+    updated_by            String?   @db.VarChar(50)
+    created_at            DateTime  @default(now()) @db.Timestamptz(6)
+    updated_at            DateTime  @default(now()) @db.Timestamptz(6)
+  }
+
+  model delivery_zones {
+    id         String   @id @db.VarChar(30)
+    name       String   @unique @db.VarChar(100)
+    status     Boolean  @default(true)
+    created_by String?  @db.VarChar(50)
+    updated_by String?  @db.VarChar(50)
+    created_at DateTime @default(now()) @db.Timestamptz(6)
+    updated_at DateTime @default(now()) @db.Timestamptz(6)
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model enquiries {
+    id                               String                            @id @db.Uuid
+    enquiry_no                       String                            @unique @db.VarChar(20)
+    enquiry_type                     String                            @db.VarChar(25)
+    platform_id                      String                            @db.VarChar(50)
+    full_name                        String                            @db.VarChar(120)
+    email                            String?                           @db.VarChar(150)
+    phone                            String                            @db.VarChar(15)
+    phone_verified                   Boolean                           @default(false)
+    city                             String?                           @db.VarChar(80)
+    state                            String?                           @db.VarChar(80)
+    pincode                          String?                           @db.VarChar(10)
+    message                          String?
+    source                           String                            @default("website") @db.VarChar(20)
+    referral_code                    String?                           @db.VarChar(30)
+    utm_source                       String?                           @db.VarChar(80)
+    utm_campaign                     String?                           @db.VarChar(80)
+    status                           String                            @default("new") @db.VarChar(20)
+    priority                         String                            @default("medium") @db.VarChar(10)
+    assigned_team                    String?                           @db.VarChar(30)
+    assigned_to                      String?
+    consent_given                    Boolean                           @default(false)
+    consent_at                       DateTime?                         @db.Timestamp(6)
+    ip_address                       String?                           @db.VarChar(45)
+    next_followup_at                 DateTime?                         @db.Timestamp(6)
+    rejection_reason                 String?                           @db.VarChar(255)
+    converted_type                   String?                           @db.VarChar(25)
+    converted_id                     String?
+    converted_at                     DateTime?                         @db.Timestamp(6)
+    deleted_at                       DateTime?                         @db.Timestamp(6)
+    created_at                       DateTime                          @default(now()) @db.Timestamp(6)
+    updated_at                       DateTime                          @default(now()) @db.Timestamp(6)
+    created_by                       String?
+    updated_by                       String?
+    enquiry_business_details         enquiry_business_details?
+    enquiry_delivery_partner_details enquiry_delivery_partner_details?
+    enquiry_documents                enquiry_documents[]
+    enquiry_expert_details           enquiry_expert_details?
+    enquiry_franchise_details        enquiry_franchise_details?
+    enquiry_notes                    enquiry_notes[]
+    enquiry_seller_details           enquiry_seller_details?
+    enquiry_status_history           enquiry_status_history[]
+
+    @@index([assigned_to, status, next_followup_at], map: "idx_enq_assignee")
+    @@index([state, city, pincode], map: "idx_enq_location")
+    @@index([phone, enquiry_type], map: "idx_enq_phone")
+    @@index([enquiry_type, status, created_at(sort: Desc)], map: "idx_enq_queue")
+  }
+
+  model enquiry_business_details {
+    enquiry_id              String    @id @db.Uuid
+    company_name            String    @db.VarChar(150)
+    business_type           String?   @db.VarChar(30)
+    industry                String?   @db.VarChar(80)
+    designation             String?   @db.VarChar(80)
+    gstin                   String?   @db.VarChar(15)
+    website                 String?   @db.VarChar(200)
+    requirement_type        String?   @db.VarChar(30)
+    expected_monthly_volume String?   @db.VarChar(50)
+    created_at              DateTime  @default(now()) @db.Timestamp(6)
+    updated_at              DateTime  @default(now()) @db.Timestamp(6)
+    created_by              String?
+    updated_by              String?
+    enquiries               enquiries @relation(fields: [enquiry_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  }
+
+  model enquiry_delivery_partner_details {
+    enquiry_id          String    @id @db.Uuid
+    partner_type        String?   @db.VarChar(20)
+    vehicle_type        String?   @db.VarChar(20)
+    vehicle_count       Int?      @default(1) @db.SmallInt
+    owns_vehicle        Boolean?
+    has_driving_license Boolean?
+    service_pincodes    Json?     @db.Json
+    preferred_shift     String?   @db.VarChar(20)
+    experience_years    Int?      @db.SmallInt
+    current_company     String?   @db.VarChar(100)
+    has_smartphone      Boolean?
+    created_at          DateTime  @default(now()) @db.Timestamp(6)
+    updated_at          DateTime  @default(now()) @db.Timestamp(6)
+    created_by          String?
+    updated_by          String?
+    enquiries           enquiries @relation(fields: [enquiry_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  }
+
+  model enquiry_documents {
+    id            String    @id @db.Uuid
+    enquiry_id    String    @db.Uuid
+    document_type String    @db.VarChar(30)
+    file_url      String    @db.VarChar(500)
+    file_name     String?   @db.VarChar(255)
+    uploaded_by   String    @default("enquirer") @db.VarChar(10)
+    verified      Boolean   @default(false)
+    created_at    DateTime  @default(now()) @db.Timestamp(6)
+    updated_at    DateTime  @default(now()) @db.Timestamp(6)
+    created_by    String?
+    updated_by    String?
+    enquiries     enquiries @relation(fields: [enquiry_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  }
+
+  model enquiry_expert_details {
+    enquiry_id            String    @id @db.Uuid
+    expertise_category_id String?   @db.Uuid
+    profession            String    @db.VarChar(100)
+    experience_years      Int?      @db.SmallInt
+    qualification         String?   @db.VarChar(150)
+    certifications        Json?     @db.Json
+    languages             Json?     @db.Json
+    service_areas         Json?     @db.Json
+    portfolio_url         String?   @db.VarChar(255)
+    availability          String?   @db.VarChar(20)
+    expected_rate         Decimal?  @db.Decimal(10, 2)
+    rate_unit             String?   @db.VarChar(10)
+    created_at            DateTime  @default(now()) @db.Timestamp(6)
+    updated_at            DateTime  @default(now()) @db.Timestamp(6)
+    created_by            String?
+    updated_by            String?
+    enquiries             enquiries @relation(fields: [enquiry_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  }
+
+  model enquiry_franchise_details {
+    enquiry_id                 String    @id @db.Uuid
+    investment_budget_range    String?   @db.VarChar(30)
+    has_property               Boolean?
+    property_ownership         String?   @db.VarChar(20)
+    property_area_sqft         Int?
+    property_address           String?   @db.VarChar(255)
+    preferred_territory        Json?     @db.Json
+    existing_business          String?   @db.VarChar(150)
+    logistics_experience_years Int?      @db.SmallInt
+    timeline_to_start          String?   @db.VarChar(30)
+    created_at                 DateTime  @default(now()) @db.Timestamp(6)
+    updated_at                 DateTime  @default(now()) @db.Timestamp(6)
+    created_by                 String?
+    updated_by                 String?
+    enquiries                  enquiries @relation(fields: [enquiry_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  }
+
+  model enquiry_notes {
+    id         String    @id @db.Uuid
+    enquiry_id String    @db.Uuid
+    note_type  String    @default("note") @db.VarChar(15)
+    note       String
+    outcome    String?   @db.VarChar(30)
+    created_by String
+    created_at DateTime  @default(now()) @db.Timestamp(6)
+    updated_at DateTime  @default(now()) @db.Timestamp(6)
+    updated_by String?
+    enquiries  enquiries @relation(fields: [enquiry_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  }
+
+  model enquiry_seller_details {
+    enquiry_id               String    @id @db.Uuid
+    business_name            String    @db.VarChar(150)
+    seller_type              String?   @db.VarChar(20)
+    has_gst                  Boolean?
+    gstin                    String?   @db.VarChar(15)
+    pan                      String?   @db.VarChar(10)
+    product_categories       Json?     @db.Json
+    approx_catalog_size      Int?
+    monthly_sales_range      String?   @db.VarChar(30)
+    existing_online_presence String?   @db.VarChar(255)
+    pickup_pincode           String?   @db.VarChar(10)
+    created_at               DateTime  @default(now()) @db.Timestamp(6)
+    updated_at               DateTime  @default(now()) @db.Timestamp(6)
+    created_by               String?
+    updated_by               String?
+    enquiries                enquiries @relation(fields: [enquiry_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  }
+
+  model enquiry_status_history {
+    id         String    @id @db.Uuid
+    enquiry_id String    @db.Uuid
+    field      String    @db.VarChar(20)
+    old_value  String?   @db.VarChar(60)
+    new_value  String?   @db.VarChar(60)
+    reason     String?   @db.VarChar(255)
+    changed_by String?
+    changed_at DateTime  @default(now()) @db.Timestamp(6)
+    created_at DateTime  @default(now()) @db.Timestamp(6)
+    updated_at DateTime  @default(now()) @db.Timestamp(6)
+    created_by String?
+    updated_by String?
+    enquiries  enquiries @relation(fields: [enquiry_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model expert_attendance {
+    attendance_id        String         @id @db.VarChar(30)
+    expert_id            String         @db.VarChar(30)
+    attendance_date      DateTime       @db.Date
+    expert_name          String         @db.VarChar(150)
+    check_in_time        DateTime?      @db.Timestamptz(6)
+    check_out_time       DateTime?      @db.Timestamptz(6)
+    check_in_location    String?
+    total_worked_hours   Decimal?       @db.Decimal(5, 2)
+    status               String         @default("checked_in") @db.VarChar(20)
+    check_in_latitude    Decimal?       @db.Decimal(9, 6)
+    check_in_longitude   Decimal?       @db.Decimal(9, 6)
+    check_out_latitude   Decimal?       @db.Decimal(9, 6)
+    check_out_longitude  Decimal?       @db.Decimal(9, 6)
+    check_out_location   String?
+    check_in_photo       String?        @db.VarChar(500)
+    check_out_photo      String?        @db.VarChar(500)
+    revise_id            String?        @db.VarChar(30)
+    area_name            String?        @db.VarChar(100)
+    total_worked_minutes Int?
+    last_heartbeat       DateTime?      @db.Timestamptz(6)
+    checked_out_by       String?        @db.VarChar(100)
+    break_start_time     DateTime?      @db.Timestamptz(6)
+    break_end_time       DateTime?      @db.Timestamptz(6)
+    created_by           String?        @db.VarChar(50)
+    updated_by           String?        @db.VarChar(50)
+    created_at           DateTime       @default(now()) @db.Timestamptz(6)
+    updated_at           DateTime       @default(now()) @db.Timestamptz(6)
+    expert_masters       expert_masters @relation(fields: [expert_id], references: [expert_id], onDelete: NoAction, onUpdate: NoAction)
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model expert_earnings {
+    expert_id             String         @db.VarChar(30)
+    base_earnings         Decimal        @default(0) @db.Decimal(10, 2)
+    incentive_amount      Decimal        @default(0) @db.Decimal(10, 2)
+    bonus_amount          Decimal        @default(0) @db.Decimal(10, 2)
+    tip_amount            Decimal        @default(0) @db.Decimal(10, 2)
+    penalty_amount        Decimal        @default(0) @db.Decimal(10, 2)
+    total_earnings        Decimal        @default(0) @db.Decimal(10, 2)
+    platform_fee          Decimal        @default(0) @db.Decimal(10, 2)
+    net_earnings          Decimal        @default(0) @db.Decimal(10, 2)
+    settlement_status     String         @default("pending") @db.VarChar(20)
+    settlement_date       DateTime?      @db.Date
+    settlement_payment_id String?        @db.VarChar(50)
+    payment_mode          String?        @db.VarChar(30)
+    attendance_id         String?        @db.VarChar(30)
+    attendance_date       DateTime       @db.Date
+    created_by            String?        @db.VarChar(50)
+    updated_by            String?        @db.VarChar(50)
+    created_at            DateTime       @default(now()) @db.Timestamptz(6)
+    updated_at            DateTime       @default(now()) @db.Timestamptz(6)
+    expert_masters        expert_masters @relation(fields: [expert_id], references: [expert_id], onDelete: NoAction, onUpdate: NoAction)
+
+    @@id([expert_id, attendance_date])
+  }
+
+  model expert_lead_enquiry {
+    name          String   @db.VarChar(150)
+    mobile_number String   @id @db.VarChar(15)
+    city          String?  @db.VarChar(100)
+    area          String?  @db.VarChar(100)
+    gender        String?  @db.VarChar(20)
+    is_interested Boolean?
+    status        Boolean  @default(false)
+    attended_by   String?  @db.VarChar(100)
+    remark        String?
+    assigned_to   String?  @db.VarChar(100)
+    audit_log     Json     @default("[]")
+    created_by    String?  @db.VarChar(50)
+    updated_by    String?  @db.VarChar(50)
+    created_at    DateTime @default(now()) @db.Timestamptz(6)
+    updated_at    DateTime @default(now()) @db.Timestamptz(6)
+  }
+
+  model expert_live_tracking {
+    expert_id         String         @id @db.VarChar(30)
+    expert_name       String         @db.VarChar(150)
+    last_updated      DateTime       @default(now()) @db.Timestamptz(6)
+    online_status     Boolean        @default(false)
+    expert_image      String?        @db.VarChar(500)
+    current_area_name String?        @db.VarChar(100)
+    primary_area_name String?        @db.VarChar(100)
+    tracking_logs     Json           @default("[]")
+    created_by        String?        @db.VarChar(50)
+    updated_by        String?        @db.VarChar(50)
+    created_at        DateTime       @default(now()) @db.Timestamptz(6)
+    updated_at        DateTime       @default(now()) @db.Timestamptz(6)
+    expert_masters    expert_masters @relation(fields: [expert_id], references: [expert_id], onDelete: NoAction, onUpdate: NoAction)
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model expert_masters {
+    full_name            String                @db.VarChar(150)
+    expert_id            String                @id @db.VarChar(30)
+    verification_status  Boolean               @default(false)
+    expert_status        Boolean               @default(false)
+    primary_area         String?               @db.VarChar(100)
+    secondary_area       String?               @db.VarChar(100)
+    mobile_number        String                @db.VarChar(15)
+    profile_image        String?               @db.VarChar(500)
+    gender               String?               @db.VarChar(20)
+    date_of_birth        DateTime?             @db.Date
+    service_category     String?               @db.VarChar(100)
+    experience           Decimal?              @db.Decimal(4, 1)
+    address              String?
+    latitude             Decimal?              @db.Decimal(9, 6)
+    longitude            Decimal?              @db.Decimal(9, 6)
+    aadhaar_number       String?               @db.VarChar(12)
+    aadhaar_front        String?               @db.VarChar(500)
+    aadhaar_back         String?               @db.VarChar(500)
+    pan_number           String?               @db.VarChar(10)
+    pan_card_front       String?               @db.VarChar(500)
+    bank_name            String?               @db.VarChar(100)
+    account_number       String?               @db.VarChar(20)
+    ifsc_code            String?               @db.VarChar(11)
+    account_holder_name  String?               @db.VarChar(150)
+    rating               Decimal               @default(0) @db.Decimal(3, 2)
+    total_jobs           Int                   @default(0)
+    completed_jobs       Int                   @default(0)
+    cancelled_jobs       Int                   @default(0)
+    date_of_join         DateTime              @default(dbgenerated("CURRENT_DATE")) @db.Date
+    referred_by          String?               @db.VarChar(150)
+    shift_timing         String?               @db.VarChar(50)
+    monthly_salary       Decimal               @default(0) @db.Decimal(10, 2)
+    shift                String?               @db.VarChar(30)
+    attendance_bonus     Decimal               @default(0) @db.Decimal(10, 2)
+    other_bonus          Decimal               @default(0) @db.Decimal(10, 2)
+    break_time           Int?
+    created_by           String?               @db.VarChar(50)
+    updated_by           String?               @db.VarChar(50)
+    created_at           DateTime              @default(now()) @db.Timestamptz(6)
+    updated_at           DateTime              @default(now()) @db.Timestamptz(6)
+    expert_attendance    expert_attendance[]
+    expert_earnings      expert_earnings[]
+    expert_live_tracking expert_live_tracking?
+    expertleave_request  expertleave_request[]
+    nest_bookings        nest_bookings[]
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model expertleave_request {
+    expert_id      String         @db.VarChar(30)
+    expert_name    String         @db.VarChar(150)
+    area_name      String?        @db.VarChar(100)
+    leave_date     DateTime       @db.Date
+    type           String         @db.VarChar(20)
+    start_time     DateTime?      @db.Time(6)
+    end_time       DateTime?      @db.Time(6)
+    status         Boolean        @default(false)
+    reason         String?
+    requested_at   DateTime       @default(now()) @db.Timestamptz(6)
+    approved_at    DateTime?      @db.Timestamptz(6)
+    approved_by    String?        @db.VarChar(100)
+    created_by     String?        @db.VarChar(50)
+    updated_by     String?        @db.VarChar(50)
+    created_at     DateTime       @default(now()) @db.Timestamptz(6)
+    updated_at     DateTime       @default(now()) @db.Timestamptz(6)
+    expert_masters expert_masters @relation(fields: [expert_id], references: [expert_id], onDelete: NoAction, onUpdate: NoAction)
+
+    @@id([expert_id, requested_at])
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model gst_config {
+    id                    String    @id @db.VarChar(30)
+    category_id           String    @db.VarChar(100)
+    subcategory_id        String?   @db.VarChar(100)
+    platform_id           String?   @db.VarChar(100)
+    hsn_code              String    @db.VarChar(10)
+    gst_rate              Decimal   @default(0) @db.Decimal(5, 2)
+    cgst_sgst_rate        Decimal   @default(0) @db.Decimal(5, 2)
+    igst_rate             Decimal   @default(0) @db.Decimal(5, 2)
+    cess_rate             Decimal   @default(0) @db.Decimal(5, 2)
+    is_exempt             Boolean   @default(false)
+    price_threshold       Decimal?  @db.Decimal(12, 2)
+    tax_inclusive_default Boolean   @default(true)
+    effective_from        DateTime? @db.Timestamptz(6)
+    effective_to          DateTime? @db.Timestamptz(6)
+    is_price_slab         Boolean   @default(false)
+    minimum_price         Decimal?  @db.Decimal(12, 2)
+    maximum_price         Decimal?  @db.Decimal(12, 2)
+    created_by            String?   @db.VarChar(50)
+    updated_by            String?   @db.VarChar(50)
+    created_at            DateTime  @default(now()) @db.Timestamptz(6)
+    updated_at            DateTime  @default(now()) @db.Timestamptz(6)
+  }
+
+  model module_masters {
+    module_id       String   @id @db.VarChar(30)
+    module_name     String?  @db.VarChar(150)
+    menu_title      String?  @db.VarChar(100)
+    menu_title_sort Int?
+    sort_order      Int?
+    is_active       Boolean  @default(false)
+    created_by      String?  @db.VarChar(50)
+    updated_by      String?  @db.VarChar(50)
+    created_at      DateTime @default(now()) @db.Timestamptz(6)
+    updated_at      DateTime @default(now()) @db.Timestamptz(6)
+  }
+
+  model nest_assessment_lock {
+    lock_key      String    @id(map: "nest_assessment_log_pkey") @db.VarChar(100)
+    area_name     String?   @db.VarChar(100)
+    booking       Boolean   @default(false)
+    date          DateTime  @db.Date
+    booking_start DateTime? @db.Time(6)
+    booking_end   DateTime? @db.Time(6)
+    booking_id    String?   @db.VarChar(30)
+    status        Boolean   @default(false)
+    related_at    DateTime? @db.Timestamptz(6)
+    expires_at    DateTime? @db.Timestamptz(6)
+    created_by    String?   @db.VarChar(50)
+    updated_by    String?   @db.VarChar(50)
+    created_at    DateTime  @default(now()) @db.Timestamptz(6)
+    updated_at    DateTime  @default(now()) @db.Timestamptz(6)
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model nest_bookings {
+    booking_id             String                   @id @db.VarChar(30)
+    status                 Boolean                  @default(false)
+    total_amount           Decimal                  @default(0) @db.Decimal(10, 2)
+    wallet_usage           Decimal                  @default(0) @db.Decimal(10, 2)
+    requested_at           DateTime                 @default(now()) @db.Timestamptz(6)
+    expert_id              String?                  @db.VarChar(30)
+    address                String?
+    area_name              String?                  @db.VarChar(100)
+    started_time           DateTime?                @db.Timestamptz(6)
+    completed_time         DateTime?                @db.Timestamptz(6)
+    duration               Unsupported("interval")?
+    customer_name          String                   @db.VarChar(150)
+    booking_type           String?                  @db.VarChar(30)
+    payment_status         Boolean                  @default(false)
+    customer_phone_number  String                   @db.VarChar(15)
+    payment_method         String?                  @db.VarChar(30)
+    customer_email_id      String?                  @db.VarChar(150)
+    expert_name            String?                  @db.VarChar(150)
+    rating                 Decimal?                 @db.Decimal(3, 2)
+    review                 String?
+    surge_fee              Decimal                  @default(0) @db.Decimal(10, 2)
+    platform_fee           Decimal                  @default(0) @db.Decimal(10, 2)
+    latitude               Decimal?                 @db.Decimal(9, 6)
+    longitude              Decimal?                 @db.Decimal(9, 6)
+    society_name           String?                  @db.VarChar(150)
+    eta_minutes            Int?
+    assigned_time          DateTime?                @db.Timestamptz(6)
+    customer_notes         String?
+    otp_verification       Boolean                  @default(false)
+    base_price             Decimal                  @default(0) @db.Decimal(10, 2)
+    vendor_distance        Decimal?                 @db.Decimal(8, 2)
+    expert_photo           String?                  @db.VarChar(500)
+    vendor_latitude        Decimal?                 @db.Decimal(9, 6)
+    vendor_longitude       Decimal?                 @db.Decimal(9, 6)
+    tips                   Decimal                  @default(0) @db.Decimal(10, 2)
+    extended_amount        Decimal                  @default(0) @db.Decimal(10, 2)
+    extended_duration      Unsupported("interval")?
+    refund_status          Boolean                  @default(false)
+    coupon                 String?                  @db.VarChar(50)
+    expert_visit_selfie    String?                  @db.VarChar(500)
+    job_completed_by       String?                  @db.VarChar(100)
+    pass_id                String?                  @db.VarChar(30)
+    pass_bookings          Boolean                  @default(false)
+    pass_booking_id        String?                  @db.VarChar(30)
+    reservation_id         String?                  @db.VarChar(30)
+    expert_available_after DateTime?                @db.Timestamptz(6)
+    payment_id             String?                  @db.VarChar(50)
+    extended_payment_id    String?                  @db.VarChar(50)
+    refund_initiated       Boolean                  @default(false)
+    confirmed_at           DateTime?                @db.Timestamptz(6)
+    wallet_deducted        Boolean                  @default(false)
+    razorpay_order_id      String?                  @db.VarChar(50)
+    confirmation_done      Boolean                  @default(false)
+    pass_updated           Boolean                  @default(false)
+    reschedule             Boolean                  @default(false)
+    rescheduled_at         DateTime?                @db.Timestamptz(6)
+    created_by             String?                  @db.VarChar(50)
+    updated_by             String?                  @db.VarChar(50)
+    created_at             DateTime                 @default(now()) @db.Timestamptz(6)
+    updated_at             DateTime                 @default(now()) @db.Timestamptz(6)
+    expert_masters         expert_masters?          @relation(fields: [expert_id], references: [expert_id], onDelete: NoAction, onUpdate: NoAction)
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model nest_pass {
+    pass_id          String                   @id @db.VarChar(30)
+    dashboard_banner String?                  @db.VarChar(500)
+    pop_up_banner    String?                  @db.VarChar(500)
+    area_name        String?                  @db.VarChar(100)
+    pass_type        String?                  @db.VarChar(50)
+    total_visits     Int?
+    price            Decimal                  @default(0) @db.Decimal(10, 2)
+    validity         String?                  @db.VarChar(50)
+    days             Int?
+    sequence         Int?
+    status           String                   @default("True") @db.VarChar(20)
+    expiry_date      DateTime?                @db.Timestamptz(6)
+    duration         Unsupported("interval")?
+    created_by       String?                  @db.VarChar(50)
+    updated_by       String?                  @db.VarChar(50)
+    created_at       DateTime                 @default(now()) @db.Timestamptz(6)
+    updated_at       DateTime                 @default(now()) @db.Timestamptz(6)
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model nest_service_master {
+    name              String   @db.VarChar(150)
+    price             Decimal  @default(0) @db.Decimal(10, 2)
+    image             String?  @db.VarChar(500)
+    status            String   @default("True") @db.VarChar(20)
+    service_id        String   @id @db.VarChar(30)
+    service_included  Json?
+    service_excluded  Json?
+    sequence          Int?
+    created_by        String?  @db.VarChar(50)
+    updated_by        String?  @db.VarChar(50)
+    created_at        DateTime @default(now()) @db.Timestamptz(6)
+    updated_at        DateTime @default(now()) @db.Timestamptz(6)
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model nestpass_booking {
+    customer_id             String                   @db.VarChar(30)
+    pass_id                 String                   @db.VarChar(30)
+    status                  Boolean                  @default(false)
+    remaining_visits        Int?
+    completed_visits        Int                      @default(0)
+    expired_on              DateTime?                @db.Timestamptz(6)
+    booking_id              String                   @id @db.VarChar(30)
+    total_visits            Int?
+    paid_amount             Decimal                  @default(0) @db.Decimal(10, 2)
+    razorpay_order_id       String?                  @db.VarChar(50)
+    duration                Unsupported("interval")?
+    wallet_usage            Decimal                  @default(0) @db.Decimal(10, 2)
+    validity_days           Int?
+    base_price              Decimal                  @default(0) @db.Decimal(10, 2)
+    paid_on                 DateTime?                @db.Timestamptz(6)
+    payment_method          String?                  @db.VarChar(30)
+    captured_amount         Decimal?                 @db.Decimal(10, 2)
+    razorpay_amount_id      String?                  @db.VarChar(50)
+    wallet_deduction_failed Boolean                  @default(false)
+    wallet_held             Decimal                  @default(0) @db.Decimal(10, 2)
+    created_by              String?                  @db.VarChar(50)
+    updated_by              String?                  @db.VarChar(50)
+    created_at              DateTime                 @default(now()) @db.Timestamptz(6)
+    updated_at              DateTime                 @default(now()) @db.Timestamptz(6)
+  }
+
+  model orders {
+    order_id                      String    @id @db.VarChar(50)
+    product_id                    String    @default("") @db.VarChar(50)
+    seller_id                     String    @default("") @db.VarChar(50)
+    status                        String    @default("") @db.VarChar(50)
+    items                         Json      @default("[]")
+    total_amount                  Decimal   @default(0) @db.Decimal(12, 2)
+    user_name                     String    @default("") @db.VarChar(150)
+    user_address                  String    @default("")
+    user_phone                    String    @default("") @db.VarChar(20)
+    user_email                    String    @default("") @db.VarChar(150)
+    payment_status                String    @default("") @db.VarChar(50)
+    tracking_id                   String    @default("") @db.VarChar(100)
+    mrp                           Decimal   @default(0) @db.Decimal(12, 2)
+    onsale_price                  Decimal   @default(0) @db.Decimal(12, 2)
+    discount                      Decimal   @default(0) @db.Decimal(12, 2)
+    gst                           Decimal   @default(0) @db.Decimal(12, 2)
+    estimated_delivery            DateTime? @db.Date
+    product_options               Json      @default("{}")
+    delivery_date                 DateTime? @db.Date
+    invoice_number                String    @default("") @db.VarChar(100)
+    return_and_exchange_date      DateTime? @db.Date
+    invoice                       String    @default("")
+    refund_status                 String    @default("") @db.VarChar(50)
+    reason                        String    @default("")
+    message                       String    @default("")
+    delivery_partner              String    @default("") @db.VarChar(100)
+    delivery_pin_code             String    @default("") @db.VarChar(10)
+    product_return                String    @default("") @db.VarChar(50)
+    exchange_order_id             String    @default("") @db.VarChar(50)
+    return_order_id               String    @default("") @db.VarChar(50)
+    return_date                   DateTime? @db.Date
+    exchange_date                 DateTime? @db.Date
+    return_exchange               String    @default("") @map("return/exchange")
+    hsn                           String    @default("") @db.VarChar(20)
+    razorpay_order_id             String    @default("") @db.VarChar(100)
+    payment_mode                  String    @default("") @db.VarChar(50)
+    delivery_fee                  Decimal   @default(0) @db.Decimal(12, 2)
+    product_image                 String    @default("")
+    cod_delivery_fee              Decimal   @default(0) @db.Decimal(12, 2)
+    quantity                      Int       @default(1)
+    payment_method                String    @default("") @db.VarChar(50)
+    is_delivery_charge_applicable Boolean   @default(false)
+    coupon_discount               Int       @default(0)
+    coupon_code                   String    @default("") @db.VarChar(50)
+    upi_delivery_fee              Decimal   @default(0) @db.Decimal(12, 2)
+    return_exchange_tracking_id   String    @default("") @db.VarChar(100)
+    return_order_tracking_id      String    @default("") @db.VarChar(100)
+    pick_up_address               String    @default("")
+    wallet_usage                  Decimal   @default(0) @db.Decimal(12, 2)
+    table_id                      String    @default("") @db.VarChar(50)
+    created_by                    String    @default("") @db.VarChar(100)
+    updated_by                    String    @default("") @db.VarChar(100)
+    created_at                    DateTime  @default(now()) @db.Timestamptz(6)
+    updated_at                    DateTime  @default(now()) @db.Timestamptz(6)
+
+    @@index([created_at(sort: Desc)], map: "idx_orders_created_at")
+    @@index([seller_id], map: "idx_orders_seller_id")
+    @@index([status], map: "idx_orders_status")
+    @@index([user_email], map: "idx_orders_user_email")
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model recently_viewed_data {
+    user_email_id    String   @db.VarChar(150)
+    product_id       String   @db.Uuid
+    viewed_date_time DateTime @default(now()) @db.Timestamptz(6)
+    product_image    String?  @db.VarChar(500)
+    product_name     String?  @db.VarChar(255)
+    price            Decimal  @default(0) @db.Decimal(12, 2)
+    discount_price   Decimal  @default(0) @db.Decimal(12, 2)
+    device_id        String?  @db.VarChar(100)
+    device_type      String?  @db.VarChar(30)
+    model            String?  @db.VarChar(100)
+    status           Boolean  @default(true)
+    created_by       String?  @db.VarChar(50)
+    updated_by       String?  @db.VarChar(50)
+    created_at       DateTime @default(now()) @db.Timestamptz(6)
+    updated_at       DateTime @default(now()) @db.Timestamptz(6)
+
+    @@id([user_email_id, product_id])
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model reviews {
+    review_id    String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+    product_id   String     @db.Uuid
+    user_id      String
+    rating       Int        @db.SmallInt
+    title        String?    @db.VarChar(150)
+    comment      String?
+    status       String?    @default("pending") @db.VarChar(20)
+    created_by   String?
+    updated_by   String?
+    created_at   DateTime?  @default(now()) @db.Timestamp(6)
+    updated_at   DateTime?  @default(now()) @db.Timestamp(6)
+    products     Product    @relation(fields: [product_id], references: [productId], onDelete: NoAction, onUpdate: NoAction)
+    user_masters UserMaster @relation(fields: [user_id], references: [userId], onDelete: NoAction, onUpdate: NoAction)
+
+    @@unique([user_id, product_id])
+    @@index([product_id, created_at], map: "idx_reviews_product")
+  }
+
+  model role_masters {
+    role_name   String   @db.VarChar(150)
+    role_code   String   @id @db.VarChar(30)
+    description String?  @db.VarChar(100)
+    is_active   Boolean  @default(false)
+    created_by  String?  @db.VarChar(50)
+    updated_by  String?  @db.VarChar(50)
+    created_at  DateTime @default(now()) @db.Timestamptz(6)
+    updated_at  DateTime @default(now()) @db.Timestamptz(6)
+  }
+
+  model role_module_masters {
+    role_id     String    @id @db.VarChar(30)
+    module_id   String    @db.VarChar(30)
+    is_active   Boolean   @default(false)
+    assigned_by String?   @db.VarChar(100)
+    assigned_at DateTime? @db.Timestamptz(6)
+    location_id String?   @db.VarChar(30)
+    created_by  String?   @db.VarChar(50)
+    updated_by  String?   @db.VarChar(50)
+    created_at  DateTime  @default(now()) @db.Timestamptz(6)
+    updated_at  DateTime  @default(now()) @db.Timestamptz(6)
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model seller_campaigns {
+    id                           String                         @id @db.Uuid
+    seller_id                    String
+    platform_id                  String                         @db.VarChar(50)
+    name                         String                         @db.VarChar(120)
+    placement_type               String                         @default("both") @db.VarChar(30)
+    budget_type                  String                         @default("limited") @db.VarChar(10)
+    daily_budget                 Decimal?                       @db.Decimal(10, 2)
+    total_budget                 Decimal?                       @db.Decimal(12, 2)
+    start_date                   DateTime                       @db.Date
+    end_date                     DateTime?                      @db.Date
+    status                       String                         @default("draft") @db.VarChar(20)
+    rejection_reason             String?                        @db.VarChar(255)
+    approved_by                  String?
+    approved_at                  DateTime?                      @db.Timestamp(6)
+    deleted_at                   DateTime?                      @db.Timestamp(6)
+    created_at                   DateTime                       @default(now()) @db.Timestamp(6)
+    updated_at                   DateTime                       @default(now()) @db.Timestamp(6)
+    created_by                   String?
+    updated_by                   String?
+    campaign_charges             campaign_charges[]
+    campaign_performance         campaign_performance[]
+    campaign_product_performance campaign_product_performance[]
+    campaign_products            campaign_products[]
+    campaign_targets             campaign_targets[]
+    user_masters                 UserMaster                     @relation(fields: [seller_id], references: [userId], onDelete: NoAction, onUpdate: NoAction)
+
+    @@index([platform_id, status, start_date, end_date], map: "idx_scamp_active")
+    @@index([seller_id, status], map: "idx_scamp_seller")
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model seller_reviews {
+    id                     String   @id @db.VarChar(30)
+    seller_id              String   @db.VarChar(100)
+    seller_name            String   @db.VarChar(150)
+    user_id                String   @db.VarChar(100)
+    total_rating           Int      @default(0)
+    seller_average_rating  Int      @default(0)
+    followers              Int      @default(0)
+    products               Int      @default(0)
+    badge                  Boolean  @default(false)
+    status                 Boolean  @default(true)
+    package_rating         Int?
+    delivery_rating        Int?
+    communication_rating   Int?
+    product_quality_rating Int?
+    created_by             String?  @db.VarChar(50)
+    updated_by             String?  @db.VarChar(50)
+    created_at             DateTime @default(now()) @db.Timestamptz(6)
+    updated_at             DateTime @default(now()) @db.Timestamptz(6)
+  }
+
+  model ticket_attachments {
+    id              String           @id @db.Uuid
+    ticket_id       String           @db.Uuid
+    message_id      String?          @db.Uuid
+    file_url        String           @db.VarChar(500)
+    file_name       String?          @db.VarChar(255)
+    file_type       String?          @db.VarChar(50)
+    file_size       Int?
+    uploaded_by     String?
+    created_at      DateTime         @default(now()) @db.Timestamp(6)
+    updated_at      DateTime         @default(now()) @db.Timestamp(6)
+    created_by      String?
+    updated_by      String?
+    ticket_messages ticket_messages? @relation(fields: [message_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+    tickets         tickets          @relation(fields: [ticket_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  }
+
+  model ticket_categories {
+    id                                                 String               @id @db.Uuid
+    parent_id                                          String?              @db.Uuid
+    name                                               String               @db.VarChar(100)
+    requester_type                                     String               @db.VarChar(10)
+    platform_id                                        String?              @db.VarChar(50)
+    default_priority                                   String               @default("medium") @db.VarChar(10)
+    default_team                                       String?              @db.VarChar(30)
+    sla_policy_id                                      String?              @db.Uuid
+    requires_order                                     Boolean              @default(false)
+    sort_order                                         Int                  @default(0)
+    status                                             String               @default("active") @db.VarChar(10)
+    created_at                                         DateTime             @default(now()) @db.Timestamp(6)
+    updated_at                                         DateTime             @default(now()) @db.Timestamp(6)
+    created_by                                         String?
+    updated_by                                         String?
+    ticket_categories                                  ticket_categories?   @relation("ticket_categoriesToticket_categories", fields: [parent_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+    other_ticket_categories                            ticket_categories[]  @relation("ticket_categoriesToticket_categories")
+    ticket_sla_policies                                ticket_sla_policies? @relation(fields: [sla_policy_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+    tickets_tickets_category_idToticket_categories     tickets[]            @relation("tickets_category_idToticket_categories")
+    tickets_tickets_sub_category_idToticket_categories tickets[]            @relation("tickets_sub_category_idToticket_categories")
+  }
+
+  model ticket_history {
+    id         String   @id @db.Uuid
+    ticket_id  String   @db.Uuid
+    field      String   @db.VarChar(30)
+    old_value  String?  @db.VarChar(100)
+    new_value  String?  @db.VarChar(100)
+    changed_by String?
+    changed_at DateTime @default(now()) @db.Timestamp(6)
+    created_at DateTime @default(now()) @db.Timestamp(6)
+    updated_at DateTime @default(now()) @db.Timestamp(6)
+    created_by String?
+    updated_by String?
+    tickets    tickets  @relation(fields: [ticket_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  }
+
+  model ticket_messages {
+    id                 String               @id @db.Uuid
+    ticket_id          String               @db.Uuid
+    sender_type        String               @db.VarChar(10)
+    sender_id          String?
+    message            String
+    is_internal        Boolean              @default(false)
+    created_at         DateTime             @default(now()) @db.Timestamp(6)
+    updated_at         DateTime             @default(now()) @db.Timestamp(6)
+    created_by         String?
+    updated_by         String?
+    ticket_attachments ticket_attachments[]
+    tickets            tickets              @relation(fields: [ticket_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+    @@index([ticket_id, created_at], map: "idx_tm_ticket")
+  }
+
+  model ticket_sla_policies {
+    id                  String              @id @db.Uuid
+    name                String              @db.VarChar(100)
+    requester_type      String?             @db.VarChar(10)
+    priority            String              @db.VarChar(10)
+    first_response_mins Int
+    resolution_mins     Int
+    business_hours_only Boolean             @default(true)
+    status              String              @default("active") @db.VarChar(10)
+    created_at          DateTime            @default(now()) @db.Timestamp(6)
+    updated_at          DateTime            @default(now()) @db.Timestamp(6)
+    created_by          String?
+    updated_by          String?
+    ticket_categories   ticket_categories[]
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model tickets {
+    id                                                           String               @id @db.Uuid
+    ticket_no                                                    String               @unique @db.VarChar(20)
+    platform_id                                                  String               @db.VarChar(50)
+    requester_type                                               String               @db.VarChar(10)
+    requester_user_id                                            String
+    seller_id                                                    String?
+    expert_id                                                    String?
+    category_id                                                  String               @db.Uuid
+    sub_category_id                                              String?              @db.Uuid
+    subject                                                      String               @db.VarChar(200)
+    description                                                  String
+    priority                                                     String               @default("medium") @db.VarChar(10)
+    status                                                       String               @default("open") @db.VarChar(25)
+    channel                                                      String               @default("app") @db.VarChar(15)
+    assigned_team                                                String?              @db.VarChar(30)
+    assigned_to                                                  String?
+    related_type                                                 String?              @db.VarChar(20)
+    related_id                                                   String?              @db.VarChar(50)
+    order_id                                                     String?              @db.Uuid
+    booking_id                                                   String?              @db.Uuid
+    against_user_id                                              String?
+    parent_ticket_id                                             String?              @db.Uuid
+    first_response_due_at                                        DateTime?            @db.Timestamp(6)
+    resolution_due_at                                            DateTime?            @db.Timestamp(6)
+    first_responded_at                                           DateTime?            @db.Timestamp(6)
+    resolved_at                                                  DateTime?            @db.Timestamp(6)
+    closed_at                                                    DateTime?            @db.Timestamp(6)
+    sla_breached                                                 Boolean              @default(false)
+    escalation_level                                             Int                  @default(0) @db.SmallInt
+    reopen_count                                                 Int                  @default(0) @db.SmallInt
+    resolution_type                                              String?              @db.VarChar(20)
+    resolution_note                                              String?
+    csat_rating                                                  Int?                 @db.SmallInt
+    csat_comment                                                 String?              @db.VarChar(500)
+    tags                                                         Json?                @db.Json
+    metadata                                                     Json?                @db.Json
+    deleted_at                                                   DateTime?            @db.Timestamp(6)
+    created_at                                                   DateTime             @default(now()) @db.Timestamp(6)
+    updated_at                                                   DateTime             @default(now()) @db.Timestamp(6)
+    created_by                                                   String?
+    updated_by                                                   String?
+    ticket_attachments                                           ticket_attachments[]
+    ticket_history                                               ticket_history[]
+    ticket_messages                                              ticket_messages[]
+    ticket_categories_tickets_category_idToticket_categories     ticket_categories    @relation("tickets_category_idToticket_categories", fields: [category_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+    tickets                                                      tickets?             @relation("ticketsTotickets", fields: [parent_ticket_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+    other_tickets                                                tickets[]            @relation("ticketsTotickets")
+    user_masters_tickets_requester_user_idTouser_masters         UserMaster           @relation("tickets_requester_user_idTouser_masters", fields: [requester_user_id], references: [userId], onDelete: NoAction, onUpdate: NoAction)
+    user_masters_tickets_seller_idTouser_masters                 UserMaster?          @relation("tickets_seller_idTouser_masters", fields: [seller_id], references: [userId], onDelete: NoAction, onUpdate: NoAction)
+    ticket_categories_tickets_sub_category_idToticket_categories ticket_categories?   @relation("tickets_sub_category_idToticket_categories", fields: [sub_category_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+    @@index([assigned_to, status], map: "idx_tk_assignee")
+    @@index([order_id], map: "idx_tk_order")
+    @@index([platform_id, assigned_team, status, priority], map: "idx_tk_queue")
+    @@index([related_type, related_id], map: "idx_tk_related")
+    @@index([requester_user_id, status, created_at(sort: Desc)], map: "idx_tk_requester")
+    @@index([status, resolution_due_at], map: "idx_tk_sla")
+  }
+
+  model user_address {
+    table_id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+    user_id             String   @db.VarChar(50)
+    full_name           String?  @db.VarChar(100)
+    phone_number        String?  @db.VarChar(15)
+    society_id          String?  @db.VarChar(50)
+    address             String?  @db.VarChar(100)
+    territory           String?  @db.VarChar(100)
+    city                String?  @db.VarChar(50)
+    state               String?  @db.VarChar(50)
+    pincode             String?  @db.VarChar(15)
+    country             String?  @db.VarChar(50)
+    address_type        String?  @db.VarChar(50)
+    landmark            String?  @db.VarChar(100)
+    is_default          Boolean  @default(false)
+    latitude            Decimal? @db.Decimal
+    longitude           Decimal? @db.Decimal
+    not_accept_booking  Boolean  @default(false)
+    flat_no_floor_no    String?  @map("flat_no/floor_no") @db.VarChar(100)
+    building_tower_name String?  @map("building/tower_name") @db.VarChar(150)
+    user_email          String?  @db.VarChar(255)
+    darkhouse_id        String?  @db.VarChar
+    created_by          String?  @db.VarChar(50)
+    updated_by          String?  @db.VarChar(50)
+    created_at          DateTime @default(now()) @db.Timestamptz(6)
+    updated_at          DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+    locality            String?  @db.VarChar(100)
+    @@index([user_id])
+  }
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model user_cart {
+    cart_id                String   @id(map: "cart_pkey") @db.VarChar(30)
+    user_email_id          String   @db.VarChar(150)
+    product_id             String   @db.Uuid
+    variant_id             String   @default("") @db.VarChar(100)
+    quantity               Int      @default(1)
+    price_at_added_time    Decimal  @default(0) @db.Decimal(12, 2)
+    discount_at_added_time Decimal  @default(0) @db.Decimal(10, 2)
+    added_at               DateTime @default(now()) @db.Timestamptz(6)
+    product_image          String?  @db.VarChar(500)
+    product_name           String?  @db.VarChar(255)
+    save_for_later         Boolean  @default(false)
+    is_cart                Boolean  @default(true)
+    is_wishlist            Boolean  @default(false)
+    created_by             String?  @db.VarChar(50)
+    updated_by             String?  @db.VarChar(50)
+    created_at             DateTime @default(now()) @db.Timestamptz(6)
+    updated_at             DateTime @default(now()) @db.Timestamptz(6)
+  }
+
+  model user_role_and_locations {
+    user_role_id String    @id @db.VarChar(30)
+    user_id      String    @db.VarChar(30)
+    role_code    String    @db.VarChar(30)
+    role_name    String?   @db.VarChar(50)
+    status       Boolean   @default(false)
+    assigned_by  String?   @db.VarChar(100)
+    assigned_at  DateTime? @db.Timestamptz(6)
+    location_id  String?   @db.VarChar(30)
+    area_name    String?   @db.VarChar(50)
+    created_by   String?   @db.VarChar(50)
+    updated_by   String?   @db.VarChar(50)
+    created_at   DateTime  @default(now()) @db.Timestamptz(6)
+    updated_at   DateTime  @default(now()) @db.Timestamptz(6)
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model wallet {
+    wallet_id           String                @id @db.VarChar(30)
+    user_email_id       String                @unique @db.VarChar(150)
+    balance             Decimal               @default(0) @db.Decimal(12, 2)
+    currency            String                @default("INR") @db.VarChar(3)
+    status              Boolean               @default(true)
+    created_by          String?               @db.VarChar(50)
+    updated_by          String?               @db.VarChar(50)
+    created_at          DateTime              @default(now()) @db.Timestamptz(6)
+    updated_at          DateTime              @default(now()) @db.Timestamptz(6)
+    wallet_transactions wallet_transactions[]
+  }
+
+  /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+  model wallet_transactions {
+    id                     String   @id @db.VarChar(30)
+    wallet_id              String   @db.VarChar(30)
+    type                   String   @db.VarChar(20)
+    amount                 Decimal  @db.Decimal(12, 2)
+    currency               String   @default("INR") @db.VarChar(3)
+    balance_before         Decimal  @db.Decimal(12, 2)
+    balance_after          Decimal  @db.Decimal(12, 2)
+    status                 String   @default("pending") @db.VarChar(20)
+    reference_id           String?  @db.VarChar(50)
+    purpose                String?  @db.VarChar(100)
+    gateway_transaction_id String?  @db.VarChar(100)
+    related_transaction_id String?  @db.VarChar(30)
+    meta_description       String?
+    meta_data              Json     @default("{}")
+    initiated_by           String?  @db.VarChar(50)
+    idempotency_key        String   @unique @db.VarChar(100)
+    created_by             String?  @db.VarChar(50)
+    updated_by             String?  @db.VarChar(50)
+    created_at             DateTime @default(now()) @db.Timestamptz(6)
+    updated_at             DateTime @default(now()) @db.Timestamptz(6)
+    wallet                 wallet   @relation(fields: [wallet_id], references: [wallet_id], onDelete: NoAction, onUpdate: NoAction)
+  }
