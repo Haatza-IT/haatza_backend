@@ -17,6 +17,10 @@ const DEFAULT_SERVICE_RADIUS_M = 5000; // used when area_master.coverage_radius 
 const SHORT_TTL_MS = (Number(process.env.NEST_CACHE_TTL_SECONDS) || 60) * 1000;
 const LONG_TTL_MS = 5 * 60 * 1000;
 
+const MSG_COMING_SOON = 'Not available, we are coming soon';
+const MSG_SERVICE_UNAVAILABLE = 'Service unavailable';
+const MSG_AVAILABLE = 'available';
+
 interface AddressRow {
   user_id: string;
   full_name: string | null;
@@ -109,6 +113,54 @@ interface LocalityData {
   durations: DurationRow[];
   passes: PassSaleRow[];
   area: AreaRow | undefined;
+}
+
+// ----- shapes returned to the app -----
+
+// Object with only the fields that actually have a value
+type Compact = Record<string, string | number>;
+
+interface DurationOut {
+  duration: number;
+  displayTime: string;
+  sequence: number;
+  badge: string;
+  price: number;
+  originalPrice: number;
+  govtTax: number;
+  expertMobilityFee: number;
+  platformFee: number;
+  acceptSchedule: boolean;
+  acceptInstant: boolean;
+}
+
+interface PassOut {
+  passId: string;
+  dashboardBanner: string;
+  popupBanner: string;
+  areaName: string;
+  passType: string;
+  totalVisits: number;
+  price: number;
+  validityDays: number;
+  sequence: number;
+  expiryDate: string;
+}
+
+interface CouponOut {
+  id: string;
+  code: string;
+  title: string;
+  description: string;
+  discountType: string;
+  discountValue: number;
+  maximumDiscountAmount: number;
+  minimumOrderValue: number;
+  appliesTo: string;
+  paymentMode: string;
+  validFrom: string;
+  validTo: string;
+  type: string;
 }
 
 type ServicesResult = ReturnType<NestDashboardService['mapServices']>;
@@ -214,7 +266,12 @@ export class NestDashboardService implements OnModuleInit {
     }
   }
 
-  async get(userId: string, latitude: number, longitude: number) {
+  async get(userId?: string, latitude?: number, longitude?: number) {
+    // Not logged in (or no location): services only
+    if (!userId || latitude === undefined || longitude === undefined) {
+      return this.comingSoon(await this.getServices());
+    }
+
     // Round 1: everything here runs at the same time
     const [user, addressRows, countRows, passRows, usageRows, services, societies] =
       await Promise.all([
@@ -259,27 +316,17 @@ export class NestDashboardService implements OnModuleInit {
     if (!user) throw new NotFoundException('User not found');
 
     const address = addressRows[0] ?? null;
+
+    // No saved address within 5 km of the given location: services only
+    if (!address || !address.locality) {
+      return this.serviceUnavailable(services);
+    }
+
     const bookingCount = countRows[0]?.total ?? 0;
     const userType = bookingCount === 0 ? 'first' : bookingCount <= 10 ? 'second' : 'regular';
     const couponType =
       userType === 'first' ? 'nest_first_user' : userType === 'second' ? 'nest_second_user' : 'nest_regular_user';
     const activePass = passRows[0] ?? null;
-
-    if (!address || !address.locality) {
-      return {
-        success: true,
-        message: 'No saved address found within 5 km',
-        nearestAddress: this.mapAddress(null),
-        userType,
-        estimatedTimeInMinutes: 0,
-        durations: [],
-        services,
-        coupons: [],
-        passes: [],
-        activePass: this.mapActivePass(activePass),
-        acceptInstantBooking: false,
-      };
-    }
 
     const locality = address.locality;
 
@@ -294,26 +341,12 @@ export class NestDashboardService implements OnModuleInit {
     const insideServiceArea = this.isInsideServiceArea(society, area, latitude, longitude);
     const available = insideServiceArea && !!area && durationRows.length > 0;
 
-    const nearestAddress = this.mapAddress(address);
-
-    // Outside the service area: no prices, coupons or passes
-    if (!insideServiceArea) {
-      return {
-        success: true,
-        message: 'not available',
-        nearestAddress,
-        userType,
-        estimatedTimeInMinutes: 0,
-        durations: [],
-        services,
-        coupons: [],
-        passes: [],
-        activePass: this.mapActivePass(activePass),
-        acceptInstantBooking: false,
-      };
+    // Outside the service area, or no area/prices set up: services only
+    if (!available) {
+      return this.serviceUnavailable(services);
     }
 
-    const durations = durationRows.map((d) => {
+    const durations: DurationOut[] = durationRows.map((d) => {
       const normal =
         userType === 'first' ? d.first_price : userType === 'second' ? d.second_price : d.regular_price;
       return {
@@ -332,7 +365,7 @@ export class NestDashboardService implements OnModuleInit {
     });
 
     const nowMs = Date.now();
-    const passes = localityData.passes
+    const passes: PassOut[] = localityData.passes
       .filter((p) => !p.expiryDate || p.expiryDate.getTime() > nowMs)
       .map((p) => ({
         passId: str(p.passId),
@@ -349,8 +382,8 @@ export class NestDashboardService implements OnModuleInit {
 
     return {
       success: true,
-      message: available ? 'available' : 'not available',
-      nearestAddress,
+      message: MSG_AVAILABLE,
+      nearestAddress: this.mapAddress(address),
       userType,
       estimatedTimeInMinutes: this.estimateMinutes(society, address) ?? 0,
       durations,
@@ -446,7 +479,7 @@ export class NestDashboardService implements OnModuleInit {
   // ---------- helpers ----------
 
   // Date and limit checks run on every request, on the cached rows
-  private pickCoupons(rows: CouponRow[], usage: { coupon_id: string; used: number }[]) {
+  private pickCoupons(rows: CouponRow[], usage: { coupon_id: string; used: number }[]): CouponOut[] {
     const usedByUser = new Map(usage.map((u) => [u.coupon_id, u.used]));
     const now = Date.now();
     return rows
@@ -544,37 +577,73 @@ export class NestDashboardService implements OnModuleInit {
     };
   }
 
-  // Never returns null fields: empty address gives "" / 0
-  private mapAddress(a: AddressRow | null) {
+  // Only fields with a real value are returned. No address (or nothing filled) gives {}
+  private mapAddress(a: AddressRow | null): Compact {
+    const out: Compact = {};
+    if (!a) return out;
+
+    const add = (key: string, value: string | number | null | undefined) => {
+      if (value === null || value === undefined) return;
+      if (typeof value === 'string' && value.trim() === '') return;
+      out[key] = value;
+    };
+
+    add('userId', a.user_id);
+    add('fullName', a.full_name);
+    add('phoneNumber', a.phone_number);
+    add('societyId', a.society_id);
+    add('address', a.address);
+    add('city', a.city);
+    add('state', a.state);
+    add('country', a.country);
+    add('pincode', a.pincode);
+    add('addressType', a.address_type);
+    add('flatNoFloorNo', a.flat_no_floor_no);
+    add('buildingTowerName', a.building_tower_name);
+    add('userEmail', a.user_email);
+    add('locality', a.locality);
+    add('latitude', a.latitude);
+    add('longitude', a.longitude);
+    return out;
+  }
+
+  // No active pass gives {}. With a pass, only the fields that have a value are returned
+  private mapActivePass(p: ActivePassRow | null): Compact {
+    const out: Compact = {};
+    if (!p) return out;
+
+    out.passId = p.pass_id;
+    if (p.remaining_visits !== null && p.remaining_visits !== undefined) out.visitsLeft = p.remaining_visits;
+    if (p.total_visits !== null && p.total_visits !== undefined) out.totalVisits = p.total_visits;
+    if (p.expired_on) out.expiresOn = p.expired_on.toISOString();
+    return out;
+  }
+
+  // Same shape as the normal response, so the app can parse every case the same way
+  private emptyResponse(message: string, services: ServicesResult) {
     return {
-      userId: str(a?.user_id),
-      fullName: str(a?.full_name),
-      phoneNumber: str(a?.phone_number),
-      societyId: str(a?.society_id),
-      address: str(a?.address),
-      city: str(a?.city),
-      state: str(a?.state),
-      country: str(a?.country),
-      pincode: str(a?.pincode),
-      addressType: str(a?.address_type),
-      flatNoFloorNo: str(a?.flat_no_floor_no),
-      buildingTowerName: str(a?.building_tower_name),
-      userEmail: str(a?.user_email),
-      locality: str(a?.locality),
-      latitude: num(a?.latitude),
-      longitude: num(a?.longitude),
+      success: true,
+      message,
+      nearestAddress: this.mapAddress(null),
+      userType: '',
+      estimatedTimeInMinutes: 0,
+      durations: [] as DurationOut[],
+      services,
+      coupons: [] as CouponOut[],
+      passes: [] as PassOut[],
+      activePass: this.mapActivePass(null),
+      acceptInstantBooking: false,
     };
   }
 
-  // hasActivePass tells the app whether the other fields are real or just defaults
-  private mapActivePass(p: ActivePassRow | null) {
-    return {
-      hasActivePass: !!p,
-      passId: str(p?.pass_id),
-      visitsLeft: num(p?.remaining_visits),
-      totalVisits: num(p?.total_visits),
-      expiresOn: iso(p?.expired_on),
-    };
+  // No userId (not logged in) or no location: services only
+  private comingSoon(services: ServicesResult) {
+    return this.emptyResponse(MSG_COMING_SOON, services);
+  }
+
+  // Location is too far from any saved address, or outside the service area: services only
+  private serviceUnavailable(services: ServicesResult) {
+    return this.emptyResponse(MSG_SERVICE_UNAVAILABLE, services);
   }
 
   // Both switches on, shop is open, and this duration can finish before closing
