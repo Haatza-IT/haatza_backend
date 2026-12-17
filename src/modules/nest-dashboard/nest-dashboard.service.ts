@@ -100,10 +100,10 @@ interface CouponRow {
 
 interface ActivePassRow {
   pass_id: string;
-  duration: number | null;
   remaining_visits: number | null;
   total_visits: number | null;
   expired_on: Date | null;
+  duration_minutes: number | null; // interval converted to minutes in SQL
 }
 
 interface SocietyShape {
@@ -288,7 +288,8 @@ export class NestDashboardService implements OnModuleInit {
           SELECT count(*)::int AS total FROM nest_bookings
           WHERE user_id = ${userId} AND status = true`,
         this.prisma.$queryRaw<ActivePassRow[]>`
-          SELECT pass_id, duration::int AS duration, remaining_visits, total_visits, expired_on
+          SELECT pass_id, remaining_visits, total_visits, expired_on,
+                 (EXTRACT(EPOCH FROM duration) / 60)::float8 AS duration_minutes
           FROM nestpass_booking
           WHERE user_id = ${userId} AND status = true
             AND (expired_on IS NULL OR expired_on > now())
@@ -587,16 +588,19 @@ export class NestDashboardService implements OnModuleInit {
     return out;
   }
 
-  // No active pass gives {}. With a pass, only the fields that have a value are returned
+  // No active pass gives {}. With a pass, only the fields that have a value are returned.
+  // duration is in minutes.
   private mapActivePass(p: ActivePassRow | null): Compact {
     const out: Compact = {};
     if (!p) return out;
 
     out.passId = p.pass_id;
-    if (p.duration !== null && p.duration !== undefined) out.duration = p.duration;
     if (p.remaining_visits !== null && p.remaining_visits !== undefined) out.visitsLeft = p.remaining_visits;
     if (p.total_visits !== null && p.total_visits !== undefined) out.totalVisits = p.total_visits;
     if (p.expired_on) out.expiresOn = p.expired_on.toISOString();
+    if (p.duration_minutes !== null && p.duration_minutes !== undefined) {
+      out.duration = Math.round(Number(p.duration_minutes));
+    }
     return out;
   }
 
