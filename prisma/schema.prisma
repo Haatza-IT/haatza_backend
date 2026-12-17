@@ -1184,8 +1184,8 @@ model nest_service_master {
   image             String?  @db.VarChar(500)
   status            String   @default("True") @db.VarChar(20)
   service_id        String   @id @db.VarChar(30)
-  service_increment Decimal? @db.Decimal(10, 2)
-  service_excluded  String?
+  service_included  Json?
+  service_excluded  Json?
   sequence          Int?
   created_by        String?  @db.VarChar(50)
   updated_by        String?  @db.VarChar(50)

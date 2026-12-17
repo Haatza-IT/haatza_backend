@@ -1,7 +1,21 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { TtlCache } from '../../common/utils/ttl-cache';
+import {
+  inBBox,
+  pointInPolygon,
+  preparePolygon,
+  PreparedPolygon,
+} from '../../common/utils/geo.util';
 
-const BUFFER_MINUTES = 15;
+const BUFFER_MINUTES = 15; // time for the expert to reach the home (instant booking cut-off)
+const ETA_EXTRA_MINUTES = 5; // extra minutes added to the estimated time
+const AVG_SPEED_KMPH = Number(process.env.NEST_AVG_SPEED_KMPH) || 20;
+const MAX_ADDRESS_KM = 5; // only saved addresses within 5 km of the current location count
+const DEFAULT_SERVICE_RADIUS_M = 5000; // used when area_master.coverage_radius is empty
+
+const SHORT_TTL_MS = (Number(process.env.NEST_CACHE_TTL_SECONDS) || 60) * 1000;
+const LONG_TTL_MS = 5 * 60 * 1000;
 
 interface AddressRow {
   user_id: string;
@@ -18,6 +32,8 @@ interface AddressRow {
   building_tower_name: string | null;
   user_email: string | null;
   locality: string | null;
+  latitude: number | null;
+  longitude: number | null;
 }
 
 interface DurationRow {
@@ -25,11 +41,77 @@ interface DurationRow {
   display_time: string | null;
   sequence: number | null;
   badge: string | null;
+  base_price: number | null;
   first_price: number | null;
   second_price: number | null;
   regular_price: number | null;
+  govt_tax: number | null;
+  expert_mobility_fee: number | null;
+  platform_fee: number | null;
   accept_instance: boolean | null;
+  accept_schedule: boolean | null;
 }
+
+interface AreaRow {
+  accept_booking: boolean;
+  nest_instant_booking: boolean | null;
+  working_hours: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  coverage_radius: number | null; // meters
+}
+
+interface PassSaleRow {
+  passId: string;
+  dashboardBanner: string | null;
+  popupBanner: string | null;
+  areaName: string | null;
+  passType: string | null;
+  totalVisits: number | null;
+  price: number;
+  validityDays: number | null;
+  sequence: number | null;
+  expiryDate: Date | null;
+}
+
+interface CouponRow {
+  id: string;
+  code: string;
+  title: string;
+  description: string | null;
+  discount_type: string;
+  discount_value: number;
+  maximum_discount_amount: number | null;
+  minimum_order_value: number;
+  applies_to: string | null;
+  payment_mode: string | null;
+  valid_from: Date | null;
+  valid_to: Date | null;
+  total_usage_limit: number | null;
+  per_user_limit: number | null;
+  used_count: number;
+  type: string | null;
+}
+
+interface ActivePassRow {
+  pass_id: string;
+  remaining_visits: number | null;
+  total_visits: number | null;
+  expired_on: Date | null;
+}
+
+interface SocietyShape {
+  societyId: string;
+  polygon: PreparedPolygon;
+}
+
+interface LocalityData {
+  durations: DurationRow[];
+  passes: PassSaleRow[];
+  area: AreaRow | undefined;
+}
+
+type ServicesResult = ReturnType<NestDashboardService['mapServices']>;
 
 function minutesNowIst(): number {
   const base = process.env.NEST_TEST_NOW ? new Date(process.env.NEST_TEST_NOW) : new Date();
@@ -44,11 +126,16 @@ function minutesNowIst(): number {
   return h * 60 + m;
 }
 
+// Reads both "9:00 AM" and "19:00"
 function parseClock(text: string): number | null {
-  const match = /(\d{1,2}):(\d{2})\s*(AM|PM)/i.exec(text);
+  const match = /(\d{1,2}):(\d{2})\s*(AM|PM)?/i.exec(text);
   if (!match) return null;
-  let h = Number(match[1]) % 12;
-  if (match[3].toUpperCase() === 'PM') h += 12;
+  let h = Number(match[1]);
+  const half = match[3]?.toUpperCase();
+  if (half) {
+    h = h % 12;
+    if (half === 'PM') h += 12;
+  }
   return h * 60 + Number(match[2]);
 }
 
@@ -61,44 +148,115 @@ function parseWorkingHours(text: string | null): { open: number; close: number }
   return open === null || close === null ? null : { open, close };
 }
 
+// Straight line distance in km between two points
+function distanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+// Centre point of a polygon (average of its corner points)
+function polygonCenter(polygon: PreparedPolygon): { lat: number; lng: number } {
+  const total = polygon.points.length;
+  const lat = polygon.points.reduce((sum, p) => sum + p.lat, 0) / total;
+  const lng = polygon.points.reduce((sum, p) => sum + p.lng, 0) / total;
+  return { lat, lng };
+}
+
+// Turns a value into a list. Accepts a jsonb array (already parsed by Prisma),
+// a JSON list in text, or text split by new line or |. Never returns null.
+function toList(value: unknown): string[] {
+  if (value === null || value === undefined) return [];
+  if (Array.isArray(value)) return value.map((v) => String(v).trim()).filter(Boolean);
+  const text = String(value).trim();
+  if (!text) return [];
+  if (text.startsWith('[')) {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (Array.isArray(parsed)) return parsed.map((v) => String(v).trim()).filter(Boolean);
+    } catch {
+      // not JSON, fall through
+    }
+  }
+  return text
+    .split(/\r?\n|\|/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+// Null-free defaults: text -> "", number -> 0, date -> "" (ISO string when present)
+const str = (v: string | null | undefined): string => v ?? '';
+const num = (v: number | null | undefined): number => (v === null || v === undefined ? 0 : Number(v));
+const iso = (d: Date | null | undefined): string => (d ? d.toISOString() : '');
+
 @Injectable()
-export class NestDashboardService {
+export class NestDashboardService implements OnModuleInit {
+  private readonly logger = new Logger(NestDashboardService.name);
+
+  // Caches: the same for every user, so they are shared
+  private readonly servicesCache = new TtlCache<ServicesResult>(LONG_TTL_MS, 1);
+  private readonly societiesCache = new TtlCache<SocietyShape[]>(LONG_TTL_MS, 1);
+  private readonly localityCache = new TtlCache<LocalityData>(SHORT_TTL_MS, 300);
+  private readonly couponsCache = new TtlCache<CouponRow[]>(SHORT_TTL_MS, 10);
+
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
-  async get(userId: string, latitude: number, longitude: number) {
-    const user = await this.prisma.userMaster.findUnique({
-      where: { userId },
-      select: { userId: true },
-    });
-    if (!user) throw new NotFoundException('User not found');
+  // Fill the big caches when the server starts, so the first request is not slow
+  async onModuleInit(): Promise<void> {
+    try {
+      await Promise.all([this.getServices(), this.getSocieties()]);
+    } catch (error) {
+      this.logger.warn(`Cache warm-up skipped: ${(error as Error).message}`);
+    }
+  }
 
-    // Round 1: these do not depend on each other
-    const [addressRows, countRows, passRows] = await Promise.all([
-      this.prisma.$queryRaw<AddressRow[]>`
-        SELECT user_id, full_name, phone_number, society_id, address, city, state, country,
-               pincode, address_type, "flat_no/floor_no" AS flat_no_floor_no,
-               "building/tower_name" AS building_tower_name, user_email, locality
-        FROM user_address
-        WHERE user_id = ${userId} AND latitude IS NOT NULL AND longitude IS NOT NULL
-        ORDER BY 6371 * acos(least(1, greatest(-1,
-          cos(radians(${latitude}::float8)) * cos(radians(latitude::float8))
-          * cos(radians(longitude::float8) - radians(${longitude}::float8))
-          + sin(radians(${latitude}::float8)) * sin(radians(latitude::float8))))) ASC
-        LIMIT 1`,
-      this.prisma.$queryRaw<{ total: number }[]>`
-        SELECT count(*)::int AS total FROM nest_bookings
-        WHERE user_id = ${userId} AND status = true`,
-      this.prisma.$queryRaw<
-        { pass_id: string; remaining_visits: number | null; total_visits: number | null; expired_on: Date | null }[]
-      >`
-        SELECT pass_id, remaining_visits, total_visits, expired_on
-        FROM nestpass_booking
-        WHERE user_id = ${userId} AND status = true
-          AND (expired_on IS NULL OR expired_on > now())
-          AND COALESCE(remaining_visits, 0) > 0
-        ORDER BY expired_on ASC NULLS LAST
-        LIMIT 1`,
-    ]);
+  async get(userId: string, latitude: number, longitude: number) {
+    // Round 1: everything here runs at the same time
+    const [user, addressRows, countRows, passRows, usageRows, services, societies] =
+      await Promise.all([
+        this.prisma.userMaster.findUnique({ where: { userId }, select: { userId: true } }),
+        // Nearest saved address, only if it is within 5 km of the current location
+        this.prisma.$queryRaw<AddressRow[]>`
+          SELECT * FROM (
+            SELECT user_id, full_name, phone_number, society_id, address, city, state, country,
+                   pincode, address_type, "flat_no/floor_no" AS flat_no_floor_no,
+                   "building/tower_name" AS building_tower_name, user_email, locality,
+                   latitude::float8 AS latitude, longitude::float8 AS longitude,
+                   6371 * acos(least(1, greatest(-1,
+                     cos(radians(${latitude}::float8)) * cos(radians(latitude::float8))
+                     * cos(radians(longitude::float8) - radians(${longitude}::float8))
+                     + sin(radians(${latitude}::float8)) * sin(radians(latitude::float8))))) AS distance_km
+            FROM user_address
+            WHERE user_id = ${userId} AND latitude IS NOT NULL AND longitude IS NOT NULL
+          ) t
+          WHERE t.distance_km <= ${MAX_ADDRESS_KM}::float8
+          ORDER BY t.distance_km ASC
+          LIMIT 1`,
+        this.prisma.$queryRaw<{ total: number }[]>`
+          SELECT count(*)::int AS total FROM nest_bookings
+          WHERE user_id = ${userId} AND status = true`,
+        this.prisma.$queryRaw<ActivePassRow[]>`
+          SELECT pass_id, remaining_visits, total_visits, expired_on
+          FROM nestpass_booking
+          WHERE user_id = ${userId} AND status = true
+            AND (expired_on IS NULL OR expired_on > now())
+            AND COALESCE(remaining_visits, 0) > 0
+          ORDER BY expired_on ASC NULLS LAST
+          LIMIT 1`,
+        // How many times this user used each coupon
+        this.prisma.$queryRaw<{ coupon_id: string; used: number }[]>`
+          SELECT coupon_id, count(*)::int AS used FROM coupon_usages
+          WHERE user_id = ${userId} AND status = 'used'
+          GROUP BY coupon_id`,
+        this.getServices(),
+        this.getSocieties(),
+      ]);
+
+    if (!user) throw new NotFoundException('User not found');
 
     const address = addressRows[0] ?? null;
     const bookingCount = countRows[0]?.total ?? 0;
@@ -110,10 +268,12 @@ export class NestDashboardService {
     if (!address || !address.locality) {
       return {
         success: true,
-        message: 'No saved address found',
-        address: null,
+        message: 'No saved address found within 5 km',
+        nearestAddress: this.mapAddress(null),
         userType,
+        estimatedTimeInMinutes: 0,
         durations: [],
+        services,
         coupons: [],
         passes: [],
         activePass: this.mapActivePass(activePass),
@@ -123,111 +283,307 @@ export class NestDashboardService {
 
     const locality = address.locality;
 
-    // Round 2: need the locality from round 1
-    const [durationRows, couponRows, saleRows, areaRows] = await Promise.all([
-      this.prisma.$queryRaw<DurationRow[]>`
-        SELECT duration, display_time, sequence, badge,
-               first_time_user_price::float8 AS first_price,
-               second_time_user_price::float8 AS second_price,
-               regular_user_price::float8 AS regular_price,
-               accept_instance
-        FROM nest_duration
-        WHERE lower(area_name) = lower(${locality}) AND status = true
-        ORDER BY sequence`,
-      this.prisma.$queryRaw<Record<string, unknown>[]>`
-        SELECT c.id, c.code, c.title, c.description, c.discount_type,
-               c.discount_value::float8 AS discount_value,
-               c.maximum_discount_amount::float8 AS maximum_discount_amount,
-               c.minimum_order_value::float8 AS minimum_order_value
-        FROM coupons c
-        WHERE c.type = ${couponType} AND c.status = true AND c.deleted_at IS NULL
-          AND (c.valid_from IS NULL OR c.valid_from <= now())
-          AND (c.valid_to IS NULL OR c.valid_to >= now())
-          AND (c.total_usage_limit IS NULL OR c.used_count < c.total_usage_limit)
-          AND (c.per_user_limit IS NULL OR
-               (SELECT count(*) FROM coupon_usages cu
-                WHERE cu.coupon_id = c.id AND cu.user_id = ${userId} AND cu.status = 'used') < c.per_user_limit)`,
-      this.prisma.$queryRaw<Record<string, unknown>[]>`
-        SELECT pass_id, dashboard_banner, pop_up_banner, pass_type, total_visits,
-               price::float8 AS price, validity_days
-        FROM nest_pass
-        WHERE lower(area_name) = lower(${locality}) AND lower(status) = 'true'
-          AND (expiry_date IS NULL OR expiry_date > now())
-        ORDER BY sequence`,
-      this.prisma.$queryRaw<
-        { accept_booking: boolean; nest_instant_booking: boolean | null; working_hours: string | null }[]
-      >`
-        SELECT accept_booking, nest_instant_booking, working_hours
-        FROM area_master
-        WHERE lower(area_name) = lower(${locality})`,
+    // Round 2: from the cache (no database call when the cache is warm)
+    const [localityData, couponRowsAll] = await Promise.all([
+      this.getLocalityData(locality),
+      this.getCoupons(couponType),
     ]);
+
+    const { durations: durationRows, area } = localityData;
+    const society = this.findSociety(societies, address);
+    const insideServiceArea = this.isInsideServiceArea(society, area, latitude, longitude);
+    const available = insideServiceArea && !!area && durationRows.length > 0;
+
+    const nearestAddress = this.mapAddress(address);
+
+    // Outside the service area: no prices, coupons or passes
+    if (!insideServiceArea) {
+      return {
+        success: true,
+        message: 'not available',
+        nearestAddress,
+        userType,
+        estimatedTimeInMinutes: 0,
+        durations: [],
+        services,
+        coupons: [],
+        passes: [],
+        activePass: this.mapActivePass(activePass),
+        acceptInstantBooking: false,
+      };
+    }
 
     const durations = durationRows.map((d) => {
       const normal =
         userType === 'first' ? d.first_price : userType === 'second' ? d.second_price : d.regular_price;
       return {
-        duration: d.duration,
-        displayTime: d.display_time,
-        badge: d.badge,
-        price: activePass ? 0 : normal,
-        originalPrice: normal,
+        duration: num(d.duration),
+        displayTime: str(d.display_time),
+        sequence: num(d.sequence),
+        badge: str(d.badge),
+        price: activePass ? 0 : num(normal),
+        originalPrice: num(d.base_price),
+        govtTax: num(d.govt_tax),
+        expertMobilityFee: num(d.expert_mobility_fee),
+        platformFee: num(d.platform_fee),
+        acceptSchedule: d.accept_schedule === true,
+        acceptInstant: d.accept_instance === true && this.canBookInstantly(area, d.duration),
       };
     });
 
+    const nowMs = Date.now();
+    const passes = localityData.passes
+      .filter((p) => !p.expiryDate || p.expiryDate.getTime() > nowMs)
+      .map((p) => ({
+        passId: str(p.passId),
+        dashboardBanner: str(p.dashboardBanner),
+        popupBanner: str(p.popupBanner),
+        areaName: str(p.areaName),
+        passType: str(p.passType),
+        totalVisits: num(p.totalVisits),
+        price: num(p.price),
+        validityDays: num(p.validityDays),
+        sequence: num(p.sequence),
+        expiryDate: iso(p.expiryDate),
+      }));
+
     return {
       success: true,
-      message: 'Nest dashboard fetched successfully',
-      address: {
-        userId: address.user_id,
-        fullName: address.full_name,
-        phoneNumber: address.phone_number,
-        societyId: address.society_id,
-        address: address.address,
-        city: address.city,
-        state: address.state,
-        country: address.country,
-        pincode: address.pincode,
-        addressType: address.address_type,
-        flatNoFloorNo: address.flat_no_floor_no,
-        buildingTowerName: address.building_tower_name,
-        userEmail: address.user_email,
-        locality: address.locality,
-      },
+      message: available ? 'available' : 'not available',
+      nearestAddress,
       userType,
+      estimatedTimeInMinutes: this.estimateMinutes(society, address) ?? 0,
       durations,
-      coupons: couponRows,
-      passes: saleRows,
+      services,
+      coupons: this.pickCoupons(couponRowsAll, usageRows),
+      passes,
       activePass: this.mapActivePass(activePass),
-      acceptInstantBooking: this.canBookInstantly(areaRows[0], durationRows),
+      // true if at least one duration can be booked right now
+      acceptInstantBooking: durations.some((d) => d.acceptInstant),
     };
   }
 
-  private mapActivePass(
-    p: { pass_id: string; remaining_visits: number | null; total_visits: number | null; expired_on: Date | null } | null,
-  ) {
-    if (!p) return null;
-    return {
-      passId: p.pass_id,
-      visitsLeft: p.remaining_visits ?? 0,
-      totalVisits: p.total_visits,
-      expiresOn: p.expired_on,
-    };
+  // ---------- cached loaders ----------
+
+  private getServices(): Promise<ServicesResult> {
+    return this.servicesCache.get('services', async () => {
+      const rows = await this.prisma.$queryRaw<Record<string, unknown>[]>`
+        SELECT service_id, name, price::float8 AS price, image,
+               service_included, service_excluded, sequence
+        FROM nest_service_master
+        WHERE lower(status) = 'true'
+        ORDER BY sequence NULLS LAST, name`;
+      return this.mapServices(rows);
+    });
   }
 
-  private canBookInstantly(
-    area: { accept_booking: boolean; nest_instant_booking: boolean | null; working_hours: string | null } | undefined,
-    durations: DurationRow[],
+  private getSocieties(): Promise<SocietyShape[]> {
+    return this.societiesCache.get('societies', async () => {
+      const rows = await this.prisma.societyMaster.findMany({
+        where: { isActive: true },
+        select: { societyId: true, polygon: true },
+      });
+      const shapes: SocietyShape[] = [];
+      for (const row of rows) {
+        const polygon = preparePolygon(row.polygon as unknown[]);
+        if (polygon) shapes.push({ societyId: row.societyId.toString(), polygon });
+      }
+      return shapes;
+    });
+  }
+
+  private getLocalityData(locality: string): Promise<LocalityData> {
+    return this.localityCache.get(locality.toLowerCase(), async () => {
+      const [durations, passes, areas] = await Promise.all([
+        this.prisma.$queryRaw<DurationRow[]>`
+          SELECT duration, display_time, sequence, badge,
+                 price::float8 AS base_price,
+                 first_time_user_price::float8 AS first_price,
+                 second_time_user_price::float8 AS second_price,
+                 regular_user_price::float8 AS regular_price,
+                 govt_tax::float8 AS govt_tax,
+                 expert_mobility_fee::float8 AS expert_mobility_fee,
+                 platform_fee::float8 AS platform_fee,
+                 accept_instance, accept_schedule
+          FROM nest_duration
+          WHERE lower(area_name) = lower(${locality}) AND status = true
+          ORDER BY sequence NULLS LAST, duration`,
+        this.prisma.$queryRaw<PassSaleRow[]>`
+          SELECT pass_id AS "passId", dashboard_banner AS "dashboardBanner",
+                 pop_up_banner AS "popupBanner", area_name AS "areaName",
+                 pass_type AS "passType", total_visits AS "totalVisits",
+                 price::float8 AS price, validity_days AS "validityDays",
+                 sequence, expiry_date AS "expiryDate"
+          FROM nest_pass
+          WHERE lower(area_name) = lower(${locality}) AND lower(status) = 'true'
+          ORDER BY sequence NULLS LAST`,
+        this.prisma.$queryRaw<AreaRow[]>`
+          SELECT accept_booking, nest_instant_booking, working_hours,
+                 latitude::float8 AS latitude, longitude::float8 AS longitude,
+                 coverage_radius::float8 AS coverage_radius
+          FROM area_master
+          WHERE lower(area_name) = lower(${locality})`,
+      ]);
+      return { durations, passes, area: areas[0] };
+    });
+  }
+
+  private getCoupons(couponType: string): Promise<CouponRow[]> {
+    return this.couponsCache.get(couponType, () =>
+      this.prisma.$queryRaw<CouponRow[]>`
+        SELECT c.id, c.code, c.title, c.description, c.discount_type,
+               c.discount_value::float8 AS discount_value,
+               c.maximum_discount_amount::float8 AS maximum_discount_amount,
+               c.minimum_order_value::float8 AS minimum_order_value,
+               c.applies_to, c.payment_mode, c.valid_from, c.valid_to,
+               c.total_usage_limit, c.per_user_limit, c.used_count, c.type
+        FROM coupons c
+        WHERE c.type = ${couponType} AND c.status = true AND c.deleted_at IS NULL
+        ORDER BY c.created_at ASC`,
+    );
+  }
+
+  // ---------- helpers ----------
+
+  // Date and limit checks run on every request, on the cached rows
+  private pickCoupons(rows: CouponRow[], usage: { coupon_id: string; used: number }[]) {
+    const usedByUser = new Map(usage.map((u) => [u.coupon_id, u.used]));
+    const now = Date.now();
+    return rows
+      .filter(
+        (c) =>
+          (!c.valid_from || c.valid_from.getTime() <= now) &&
+          (!c.valid_to || c.valid_to.getTime() >= now) &&
+          (c.total_usage_limit === null || c.used_count < c.total_usage_limit) &&
+          (c.per_user_limit === null || (usedByUser.get(c.id) ?? 0) < c.per_user_limit),
+      )
+      .map((c) => ({
+        id: str(c.id),
+        code: str(c.code),
+        title: str(c.title),
+        description: str(c.description),
+        discountType: str(c.discount_type),
+        discountValue: num(c.discount_value),
+        maximumDiscountAmount: num(c.maximum_discount_amount),
+        minimumOrderValue: num(c.minimum_order_value),
+        appliesTo: str(c.applies_to),
+        paymentMode: str(c.payment_mode),
+        validFrom: iso(c.valid_from),
+        validTo: iso(c.valid_to),
+        type: str(c.type),
+      }));
+  }
+
+  // The current location must be inside the society polygon, or within the radius of its centre.
+  // Radius = area_master.coverage_radius (meters), or 5 km when it is empty.
+  // If no society is found, the area_master point is the centre.
+  private isInsideServiceArea(
+    society: SocietyShape | null,
+    area: AreaRow | undefined,
+    lat: number,
+    lng: number,
   ): boolean {
-    if (!area || !area.nest_instant_booking) return false;
+    const radiusMeters =
+      area?.coverage_radius && area.coverage_radius > 0 ? area.coverage_radius : DEFAULT_SERVICE_RADIUS_M;
+    const radiusKm = radiusMeters / 1000;
+
+    if (society) {
+      if (inBBox(lat, lng, society.polygon) && pointInPolygon(lat, lng, society.polygon.points)) {
+        return true;
+      }
+      const c = polygonCenter(society.polygon);
+      return distanceKm(c.lat, c.lng, lat, lng) <= radiusKm;
+    }
+
+    if (area && area.latitude !== null && area.longitude !== null) {
+      return distanceKm(area.latitude, area.longitude, lat, lng) <= radiusKm;
+    }
+    return false;
+  }
+
+  // Finds the society of the address: by society id first, then by the polygon that holds the point
+  private findSociety(shapes: SocietyShape[], address: AddressRow): SocietyShape | null {
+    const wantedId = address.society_id?.trim();
+    if (wantedId) {
+      const byId = shapes.find((s) => s.societyId === wantedId);
+      if (byId) return byId;
+    }
+
+    if (address.latitude === null || address.longitude === null) return null;
+    const lat = address.latitude;
+    const lng = address.longitude;
+    return (
+      shapes.find((s) => inBBox(lat, lng, s.polygon) && pointInPolygon(lat, lng, s.polygon.points)) ??
+      null
+    );
+  }
+
+  // Distance from the society polygon centre to the nearest address, then minutes, then +5
+  private estimateMinutes(society: SocietyShape | null, address: AddressRow): number | null {
+    if (!society || address.latitude === null || address.longitude === null) return null;
+    const center = polygonCenter(society.polygon);
+    const km = distanceKm(center.lat, center.lng, address.latitude, address.longitude);
+    const travelMinutes = Math.ceil((km / AVG_SPEED_KMPH) * 60);
+    return travelMinutes + ETA_EXTRA_MINUTES;
+  }
+
+  mapServices(rows: Record<string, unknown>[]) {
+    const data = rows.map((r) => ({
+      serviceId: String(r.service_id ?? ''),
+      name: String(r.name ?? ''),
+      price: Number(r.price ?? 0),
+      image: String(r.image ?? ''),
+      sequence: Number(r.sequence ?? 0),
+      serviceIncluded: toList(r.service_included),
+      serviceExcluded: toList(r.service_excluded),
+    }));
+    return {
+      message: 'Services Fetched Successfully',
+      totalServices: data.length,
+      data,
+    };
+  }
+
+  // Never returns null fields: empty address gives "" / 0
+  private mapAddress(a: AddressRow | null) {
+    return {
+      userId: str(a?.user_id),
+      fullName: str(a?.full_name),
+      phoneNumber: str(a?.phone_number),
+      societyId: str(a?.society_id),
+      address: str(a?.address),
+      city: str(a?.city),
+      state: str(a?.state),
+      country: str(a?.country),
+      pincode: str(a?.pincode),
+      addressType: str(a?.address_type),
+      flatNoFloorNo: str(a?.flat_no_floor_no),
+      buildingTowerName: str(a?.building_tower_name),
+      userEmail: str(a?.user_email),
+      locality: str(a?.locality),
+      latitude: num(a?.latitude),
+      longitude: num(a?.longitude),
+    };
+  }
+
+  // hasActivePass tells the app whether the other fields are real or just defaults
+  private mapActivePass(p: ActivePassRow | null) {
+    return {
+      hasActivePass: !!p,
+      passId: str(p?.pass_id),
+      visitsLeft: num(p?.remaining_visits),
+      totalVisits: num(p?.total_visits),
+      expiresOn: iso(p?.expired_on),
+    };
+  }
+
+  // Both switches on, shop is open, and this duration can finish before closing
+  private canBookInstantly(area: AreaRow | undefined, duration: number): boolean {
+    if (!area || !area.accept_booking || !area.nest_instant_booking) return false;
     const hours = parseWorkingHours(area.working_hours);
     if (!hours) return false;
 
-    const enabled = durations.filter((d) => d.accept_instance === true).map((d) => d.duration);
-    if (enabled.length === 0) return false;
-
-    const shortest = Math.min(...enabled);
-    const lastAccept = hours.close - shortest - BUFFER_MINUTES;
     const now = minutesNowIst();
-    return now >= hours.open && now <= lastAccept;
+    return now >= hours.open && now <= hours.close - duration - BUFFER_MINUTES;
   }
 }
