@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
-// An empty value (?latitude=) counts as "not sent", not as 0
+// Empty or missing value becomes undefined, so the service can answer "coming soon"
 const optionalNumber = (min: number, max: number) =>
   z.preprocess(
-    (v) => (v === '' || v === null ? undefined : v),
+    (v) => (v === '' || v === undefined || v === null ? undefined : v),
     z.coerce.number().min(min).max(max).optional(),
   );
 

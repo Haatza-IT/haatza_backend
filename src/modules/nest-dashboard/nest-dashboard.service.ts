@@ -54,6 +54,7 @@ interface DurationRow {
   platform_fee: number | null;
   accept_instance: boolean | null;
   accept_schedule: boolean | null;
+  pass_id: string | null; // pass whose duration matches this duration (from the database)
 }
 
 interface AreaRow {
@@ -76,6 +77,7 @@ interface PassSaleRow {
   validityDays: number | null;
   sequence: number | null;
   expiryDate: Date | null;
+  duration: string | null;
 }
 
 interface CouponRow {
@@ -103,7 +105,7 @@ interface ActivePassRow {
   remaining_visits: number | null;
   total_visits: number | null;
   expired_on: Date | null;
-  duration: string | null; // text column, e.g. "00:01:30"
+  duration: string;
 }
 
 interface SocietyShape {
@@ -132,6 +134,7 @@ interface DurationOut {
   govtTax: number;
   expertMobilityFee: number;
   platformFee: number;
+  passId: string;
   acceptSchedule: boolean;
   acceptInstant: boolean;
 }
@@ -147,6 +150,7 @@ interface PassOut {
   validityDays: number;
   sequence: number;
   expiryDate: string;
+  duration: string;
 }
 
 interface CouponOut {
@@ -287,14 +291,14 @@ export class NestDashboardService implements OnModuleInit {
         this.prisma.$queryRaw<{ total: number }[]>`
           SELECT count(*)::int AS total FROM nest_bookings
           WHERE user_id = ${userId} AND status = true`,
+        // All active passes of the user (no LIMIT), soonest expiry first
         this.prisma.$queryRaw<ActivePassRow[]>`
           SELECT pass_id, remaining_visits, total_visits, expired_on, duration
           FROM nestpass_booking
           WHERE user_id = ${userId} AND status = true
             AND (expired_on IS NULL OR expired_on > now())
             AND COALESCE(remaining_visits, 0) > 0
-          ORDER BY expired_on ASC NULLS LAST
-          LIMIT 1`,
+          ORDER BY expired_on ASC NULLS LAST`,
         // How many times this user used each coupon
         this.prisma.$queryRaw<{ coupon_id: string; used: number }[]>`
           SELECT coupon_id, count(*)::int AS used FROM coupon_usages
@@ -317,7 +321,6 @@ export class NestDashboardService implements OnModuleInit {
     const userType = bookingCount === 0 ? 'first' : bookingCount <= 10 ? 'second' : 'regular';
     const couponType =
       userType === 'first' ? 'nest_first_user' : userType === 'second' ? 'nest_second_user' : 'nest_regular_user';
-    const activePass = passRows[0] ?? null;
 
     const locality = address.locality;
 
@@ -350,14 +353,18 @@ export class NestDashboardService implements OnModuleInit {
         govtTax: num(d.govt_tax),
         expertMobilityFee: num(d.expert_mobility_fee),
         platformFee: num(d.platform_fee),
+        passId: str(d.pass_id),
         acceptSchedule: d.accept_schedule === true,
         acceptInstant: d.accept_instance === true && this.canBookInstantly(area, d.duration),
       };
     });
 
+    // A pass the user already has active is not offered again in passes
     const nowMs = Date.now();
+    const activePassIds = new Set(passRows.map((r) => r.pass_id));
     const passes: PassOut[] = localityData.passes
       .filter((p) => !p.expiryDate || p.expiryDate.getTime() > nowMs)
+      .filter((p) => !activePassIds.has(p.passId))
       .map((p) => ({
         passId: str(p.passId),
         dashboardBanner: str(p.dashboardBanner),
@@ -369,6 +376,7 @@ export class NestDashboardService implements OnModuleInit {
         validityDays: num(p.validityDays),
         sequence: num(p.sequence),
         expiryDate: iso(p.expiryDate),
+        duration: str(p.duration),
       }));
 
     return {
@@ -381,7 +389,7 @@ export class NestDashboardService implements OnModuleInit {
       services,
       coupons: this.pickCoupons(couponRowsAll, usageRows),
       passes,
-      activePass: this.mapActivePass(activePass),
+      activePass: passRows.map((r) => this.mapActivePass(r)),
       // true if at least one duration can be booked right now
       acceptInstantBooking: durations.some((d) => d.acceptInstant),
     };
@@ -419,27 +427,44 @@ export class NestDashboardService implements OnModuleInit {
   private getLocalityData(locality: string): Promise<LocalityData> {
     return this.localityCache.get(locality.toLowerCase(), async () => {
       const [durations, passes, areas] = await Promise.all([
+        // Each duration gets the pass whose duration (e.g. 01:30:00) equals it in minutes,
+        // in the same area. Lowest sequence wins if two passes match. No match -> pass_id is NULL.
+        // The CASE makes sure the interval cast only runs on values that look like HH:MM[:SS].
         this.prisma.$queryRaw<DurationRow[]>`
-          SELECT duration, display_time, sequence, badge,
-                 price::float8 AS base_price,
-                 first_time_user_price::float8 AS first_price,
-                 second_time_user_price::float8 AS second_price,
-                 regular_user_price::float8 AS regular_price,
-                 govt_tax::float8 AS govt_tax,
-                 expert_mobility_fee::float8 AS expert_mobility_fee,
-                 platform_fee::float8 AS platform_fee,
-                 accept_instance, accept_schedule
-          FROM nest_duration
-          WHERE lower(area_name) = lower(${locality}) AND status = true
-          ORDER BY sequence NULLS LAST, duration`,
+          SELECT d.duration, d.display_time, d.sequence, d.badge,
+                 d.price::float8 AS base_price,
+                 d.first_time_user_price::float8 AS first_price,
+                 d.second_time_user_price::float8 AS second_price,
+                 d.regular_user_price::float8 AS regular_price,
+                 d.govt_tax::float8 AS govt_tax,
+                 d.expert_mobility_fee::float8 AS expert_mobility_fee,
+                 d.platform_fee::float8 AS platform_fee,
+                 d.accept_instance, d.accept_schedule,
+                 p.pass_id AS pass_id
+          FROM nest_duration d
+          LEFT JOIN LATERAL (
+            SELECT np.pass_id
+            FROM nest_pass np
+            WHERE lower(np.area_name) = lower(d.area_name)
+              AND lower(np.status::text) = 'true'
+              AND (np.expiry_date IS NULL OR np.expiry_date > now())
+              AND CASE
+                    WHEN np.duration::text ~ '^[0-9]+:[0-5][0-9](:[0-5][0-9])?$'
+                    THEN EXTRACT(EPOCH FROM np.duration::text::interval) / 60
+                  END = d.duration
+            ORDER BY np.sequence NULLS LAST, np.pass_id
+            LIMIT 1
+          ) p ON true
+          WHERE lower(d.area_name) = lower(${locality}) AND d.status = true
+          ORDER BY d.sequence NULLS LAST, d.duration`,
         this.prisma.$queryRaw<PassSaleRow[]>`
           SELECT pass_id AS "passId", dashboard_banner AS "dashboardBanner",
                  pop_up_banner AS "popupBanner", area_name AS "areaName",
                  pass_type AS "passType", total_visits AS "totalVisits",
                  price::float8 AS price, validity_days AS "validityDays",
-                 sequence, expiry_date AS "expiryDate"
+                 sequence, expiry_date AS "expiryDate", duration::text AS duration
           FROM nest_pass
-          WHERE lower(area_name) = lower(${locality}) AND status = true
+          WHERE lower(area_name) = lower(${locality}) AND lower(status::text) = 'true'
           ORDER BY sequence NULLS LAST`,
         this.prisma.$queryRaw<AreaRow[]>`
           SELECT accept_booking, nest_instant_booking, working_hours,
@@ -587,10 +612,9 @@ export class NestDashboardService implements OnModuleInit {
     return out;
   }
 
-  // No active pass gives {}. With a pass, only the fields that have a value are returned
-  private mapActivePass(p: ActivePassRow | null): Compact {
+  // One active pass booking. Only the fields that have a value are returned
+  private mapActivePass(p: ActivePassRow): Compact {
     const out: Compact = {};
-    if (!p) return out;
 
     out.passId = p.pass_id;
     if (p.remaining_visits !== null && p.remaining_visits !== undefined) out.visitsLeft = p.remaining_visits;
@@ -612,7 +636,7 @@ export class NestDashboardService implements OnModuleInit {
       services,
       coupons: [] as CouponOut[],
       passes: [] as PassOut[],
-      activePass: this.mapActivePass(null),
+      activePass: [] as Compact[],
       acceptInstantBooking: false,
     };
   }
