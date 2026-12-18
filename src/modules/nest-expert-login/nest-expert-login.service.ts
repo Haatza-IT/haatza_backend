@@ -1,4 +1,11 @@
-import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import * as crypto from 'crypto';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { verifyPassword } from '../../common/utils/password.util';
@@ -6,11 +13,13 @@ import { TtlCache } from '../../common/utils/ttl-cache';
 import type {
   CheckExpertStatusQueryDto,
   ExpertLoginEmailDto,
+  ExpertVerifyOtpDto,
 } from './nest-expert-login.schema';
 import {
   NEST_EXPERT_LOGIN_MESSAGES,
   type CheckExpertStatusResponse,
   type ExpertLoginResponse,
+  type ExpertVerifyOtpResponse,
 } from './nest-expert-login.types';
 
 interface UserExpertLoginRow {
@@ -35,6 +44,7 @@ interface UserExpertStatusRow {
 
 const STATUS_CACHE_TTL_MS = 30_000;
 const STATUS_CACHE_MAX_ENTRIES = 1_000;
+const MAX_OTP_VERIFY_ATTEMPTS = 5;
 
 @Injectable()
 export class NestExpertLoginService {
@@ -54,6 +64,44 @@ export class NestExpertLoginService {
       message: NEST_EXPERT_LOGIN_MESSAGES.INVALID_CREDENTIALS,
       errors: [],
     });
+  }
+
+  private getOtpEncryptionKey(): Buffer {
+    const rawKey =
+      process.env.OTP_ENCRYPTION_KEY ||
+      process.env.JWT_SECRET ||
+      'haatza_secure_otp_default_encryption_key_2026';
+    return crypto.createHash('sha256').update(rawKey).digest();
+  }
+
+  private verifyOtpHash(inputOtp: string, storedHash: string): boolean {
+    const inputHash = crypto.createHash('sha256').update(inputOtp).digest('hex');
+    if (inputHash.length !== storedHash.length) return false;
+    return crypto.timingSafeEqual(
+      Buffer.from(inputHash, 'hex'),
+      Buffer.from(storedHash, 'hex'),
+    );
+  }
+
+  private decryptOtp(payload: string): string | null {
+    try {
+      const parts = payload.split(':');
+      if (parts.length !== 3) return null;
+      const [ivHex, authTagHex, cipherHex] = parts;
+      const iv = Buffer.from(ivHex, 'hex');
+      const authTag = Buffer.from(authTagHex, 'hex');
+      const decipher = crypto.createDecipheriv(
+        'aes-256-gcm',
+        this.getOtpEncryptionKey(),
+        iv,
+      );
+      decipher.setAuthTag(authTag);
+      let decrypted = decipher.update(cipherHex, 'hex', 'utf8');
+      decrypted += decipher.final('utf8');
+      return decrypted;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -153,5 +201,153 @@ export class NestExpertLoginService {
         },
       };
     });
+  }
+
+  /**
+   * Verifies a NEST expert's OTP against otp_storage and validates the expert record in user_masters.
+   */
+  async expertVerifyOtp(dto: ExpertVerifyOtpDto): Promise<ExpertVerifyOtpResponse> {
+    const purpose = dto.purpose || 'login';
+
+    // Fetch latest OTP record and user_masters record in parallel to save a DB round-trip
+    const [otpRecord, userRows] = await Promise.all([
+      this.prisma.otpStorage.findFirst({
+        where: {
+          phoneNumber: dto.phone_number,
+          purpose,
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.$queryRaw<UserExpertLoginRow[]>(Prisma.sql`
+        SELECT
+          "userId",
+          name,
+          email,
+          "phoneNumber",
+          password,
+          "isNestExpert",
+          status,
+          expert_fcm_token,
+          expert_id
+        FROM user_masters
+        WHERE "userId" = ${dto.user_id}
+        LIMIT 1
+      `),
+    ]);
+
+    if (!otpRecord) {
+      throw new BadRequestException({
+        success: false,
+        message: NEST_EXPERT_LOGIN_MESSAGES.INVALID_OTP,
+        errors: [],
+      });
+    }
+
+    if (otpRecord.isVerified) {
+      throw new BadRequestException({
+        success: false,
+        message: NEST_EXPERT_LOGIN_MESSAGES.OTP_ALREADY_USED,
+        errors: [],
+      });
+    }
+
+    if (otpRecord.attempts >= MAX_OTP_VERIFY_ATTEMPTS) {
+      throw new BadRequestException({
+        success: false,
+        message: NEST_EXPERT_LOGIN_MESSAGES.OTP_MAX_ATTEMPTS,
+        errors: [],
+      });
+    }
+
+    if (new Date() > otpRecord.expiresAt) {
+      throw new BadRequestException({
+        success: false,
+        message: NEST_EXPERT_LOGIN_MESSAGES.OTP_EXPIRED,
+        errors: [],
+      });
+    }
+
+    let isOtpValid = this.verifyOtpHash(dto.otp, otpRecord.otpHash);
+    if (!isOtpValid && otpRecord.otpCode) {
+      const decrypted = this.decryptOtp(otpRecord.otpCode);
+      if (decrypted && decrypted === dto.otp) {
+        isOtpValid = true;
+      } else if (otpRecord.otpCode === dto.otp) {
+        isOtpValid = true;
+      }
+    }
+
+    if (!isOtpValid) {
+      await this.prisma.otpStorage.update({
+        where: { id: otpRecord.id },
+        data: { attempts: { increment: 1 } },
+      });
+
+      throw new BadRequestException({
+        success: false,
+        message: NEST_EXPERT_LOGIN_MESSAGES.INVALID_OTP,
+        errors: [],
+      });
+    }
+
+    // Validate user_masters ownership and expert details against DB (never trust client-supplied IDs blindly)
+    const user = userRows[0];
+    if (!user || user.phoneNumber !== dto.phone_number) {
+      throw new UnauthorizedException({
+        success: false,
+        message: NEST_EXPERT_LOGIN_MESSAGES.EXPERT_VERIFICATION_FAILED,
+        errors: [],
+      });
+    }
+
+    if (!user.status || user.isNestExpert !== true) {
+      throw new ForbiddenException({
+        success: false,
+        message: NEST_EXPERT_LOGIN_MESSAGES.EXPERT_NOT_AVAILABLE,
+        errors: [],
+      });
+    }
+
+    if (!user.expert_id || user.expert_id !== dto.expert_id) {
+      throw new UnauthorizedException({
+        success: false,
+        message: NEST_EXPERT_LOGIN_MESSAGES.EXPERT_VERIFICATION_FAILED,
+        errors: [],
+      });
+    }
+
+    // Atomically mark OTP as verified (prevents replay / concurrent reuse)
+    const consumed = await this.prisma.otpStorage.updateMany({
+      where: {
+        id: otpRecord.id,
+        isVerified: false,
+      },
+      data: {
+        isVerified: true,
+        verifiedAt: new Date(),
+      },
+    });
+
+    if (consumed.count === 0) {
+      throw new BadRequestException({
+        success: false,
+        message: NEST_EXPERT_LOGIN_MESSAGES.OTP_ALREADY_USED,
+        errors: [],
+      });
+    }
+
+    return {
+      success: true,
+      message: NEST_EXPERT_LOGIN_MESSAGES.OTP_VERIFIED,
+      data: {
+        user_id: user.userId ?? '',
+        name: user.name ?? '',
+        email: user.email ?? '',
+        phone_number: user.phoneNumber ?? '',
+        expert_fcm_token: user.expert_fcm_token ?? '',
+        expert_id: user.expert_id ?? '',
+        is_nest_expert: Boolean(user.isNestExpert),
+      },
+    };
   }
 }

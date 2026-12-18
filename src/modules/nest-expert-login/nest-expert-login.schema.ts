@@ -48,3 +48,37 @@ export const checkExpertStatusQuerySchema = z
   });
 
 export type CheckExpertStatusQueryDto = z.infer<typeof checkExpertStatusQuerySchema>;
+
+export const expertVerifyOtpSchema = z.object({
+  phone_number: phoneSchema,
+  user_id: z
+    .string({
+      error: (issue) =>
+        issue.input === undefined
+          ? 'user_id is required'
+          : 'user_id must be a string',
+    })
+    .trim()
+    .min(1, 'user_id is required')
+    .max(100, 'user_id is too long'),
+  expert_id: z
+    .string({
+      error: (issue) =>
+        issue.input === undefined
+          ? 'expert_id is required'
+          : 'expert_id must be a string',
+    })
+    .trim()
+    .min(1, 'expert_id is required')
+    .max(50, 'expert_id is too long'),
+  otp: z
+    .string({
+      error: (issue) =>
+        issue.input === undefined ? 'otp is required' : 'otp must be a string',
+    })
+    .trim()
+    .regex(/^\d{6}$/, { message: 'OTP must be exactly 6 numeric digits' }),
+  purpose: z.string().trim().min(1).max(50).optional().default('login'),
+});
+
+export type ExpertVerifyOtpDto = z.infer<typeof expertVerifyOtpSchema>;

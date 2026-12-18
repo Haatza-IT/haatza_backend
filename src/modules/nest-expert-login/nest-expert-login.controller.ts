@@ -13,12 +13,15 @@ import { NestExpertLoginService } from './nest-expert-login.service';
 import {
   checkExpertStatusQuerySchema,
   expertLoginEmailSchema,
+  expertVerifyOtpSchema,
   type CheckExpertStatusQueryDto,
   type ExpertLoginEmailDto,
+  type ExpertVerifyOtpDto,
 } from './nest-expert-login.schema';
 import type {
   CheckExpertStatusResponse,
   ExpertLoginResponse,
+  ExpertVerifyOtpResponse,
 } from './nest-expert-login.types';
 
 @Controller()
@@ -52,5 +55,18 @@ export class NestExpertLoginController {
     query: CheckExpertStatusQueryDto,
   ): Promise<CheckExpertStatusResponse> {
     return this.nestExpertLoginService.checkExpertStatus(query);
+  }
+
+  /**
+   * POST /expert_verify_otp (also accepts /expertverifyotp)
+   * Verifies a NEST expert's OTP against otp_storage and validates expert details in user_masters.
+   */
+  @Post(['expert_verify_otp', 'expertverifyotp'])
+  @HttpCode(HttpStatus.OK)
+  async expertVerifyOtp(
+    @Body(new ZodValidationPipe(expertVerifyOtpSchema))
+    dto: ExpertVerifyOtpDto,
+  ): Promise<ExpertVerifyOtpResponse> {
+    return this.nestExpertLoginService.expertVerifyOtp(dto);
   }
 }
