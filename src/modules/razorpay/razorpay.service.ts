@@ -16,6 +16,14 @@ export interface CreateRazorpayOrderResult {
   currency: string;
 }
 
+export interface RazorpayPaymentSnapshot {
+  id: string;
+  orderId: string;
+  status: string;
+  amountPaise: number;
+  currency: string;
+}
+
 /**
  * Encapsulates all Razorpay SDK interactions.
  * Reads RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET exclusively through ConfigService.
@@ -153,5 +161,56 @@ export class RazorpayService {
       .update(rawBody)
       .digest('hex');
     return this.safeCompareHex(expected, signature);
+  }
+
+  /**
+   * Fetches live payment details directly from Razorpay API so backend never trusts client-claimed payment status/amount.
+   */
+  async fetchPayment(paymentId: string): Promise<RazorpayPaymentSnapshot> {
+    const client = this.getClient();
+    try {
+      const payment = await client.payments.fetch(paymentId);
+      return {
+        id: String(payment.id ?? paymentId),
+        orderId: String(payment.order_id ?? ''),
+        status: String(payment.status ?? ''),
+        amountPaise: Number(payment.amount ?? 0),
+        currency: String(payment.currency ?? ''),
+      };
+    } catch (err) {
+      const safeReason = err instanceof Error ? err.message : 'Payment lookup failed';
+      this.logger.error(`Razorpay payment fetch failed for payment=${paymentId}: ${safeReason}`);
+      throw new ServiceUnavailableException({
+        success: false,
+        message: 'Unable to verify payment status with Razorpay right now. Please try again.',
+        errors: [],
+      });
+    }
+  }
+
+  /**
+   * Fetches payments associated with an order from Razorpay API (used for order.paid webhook validation).
+   */
+  async fetchOrderPayments(orderId: string): Promise<RazorpayPaymentSnapshot[]> {
+    const client = this.getClient();
+    try {
+      const res = await client.orders.fetchPayments(orderId);
+      const items = Array.isArray(res?.items) ? res.items : [];
+      return items.map((payment) => ({
+        id: String(payment.id ?? ''),
+        orderId: String(payment.order_id ?? orderId),
+        status: String(payment.status ?? ''),
+        amountPaise: Number(payment.amount ?? 0),
+        currency: String(payment.currency ?? ''),
+      }));
+    } catch (err) {
+      const safeReason = err instanceof Error ? err.message : 'Order payments lookup failed';
+      this.logger.error(`Razorpay order payments fetch failed for order=${orderId}: ${safeReason}`);
+      throw new ServiceUnavailableException({
+        success: false,
+        message: 'Unable to verify order payment details with Razorpay right now.',
+        errors: [],
+      });
+    }
   }
 }

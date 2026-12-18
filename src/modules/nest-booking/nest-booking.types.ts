@@ -1,6 +1,10 @@
 export const BOOKING_STATUS = {
   PENDING: 'pending',
+  BOOKED: 'booked',
+  ASSIGNED: 'assigned',
   CONFIRMED: 'confirmed',
+  ONGOING: 'ongoing',
+  COMPLETED: 'completed',
   FAILED: 'failed',
   CANCELLED: 'cancelled',
 } as const;
@@ -71,9 +75,12 @@ export interface VerifyPaymentData {
   booking_id: string;
   table_id: string;
   society_id: number;
-  expert_id: string;
   status: string;
+  status_label: string;
   payment_status: boolean;
   payment_id: string;
   razorpay_order_id: string;
+  expert_id: string;
+  expert_name: string;
+  expert_photo: string;
 }

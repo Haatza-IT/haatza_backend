@@ -78,18 +78,22 @@ export class NestBookingController {
     @Req() req: AuthenticatedMemberRequest,
   ) {
     const data = await this.service.verifyPayment(req.memberUserId!, body);
+    const message =
+      data.status_label.toLowerCase() === 'assigned'
+        ? 'Payment verified and expert assigned successfully'
+        : 'Payment verified successfully. Expert assignment is pending.';
     return {
       success: true,
-      message: 'Payment verified and booking confirmed successfully',
+      message,
       data,
     };
   }
 
   /**
-   * POST /razorpay/webhook
+   * POST /razorpay/webhook and POST /webhook/razorpay
    * Public Razorpay webhook verified strictly via x-razorpay-signature against raw body bytes.
    */
-  @Post('razorpay/webhook')
+  @Post(['razorpay/webhook', 'webhook/razorpay'])
   @HttpCode(HttpStatus.OK)
   async handleRazorpayWebhook(@Req() req: Request) {
     const rawSig = req.headers['x-razorpay-signature'];

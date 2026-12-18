@@ -22,6 +22,7 @@ const MSG_SERVICE_UNAVAILABLE = 'Service unavailable';
 const MSG_AVAILABLE = 'available';
 
 interface AddressRow {
+  table_id: string; // user_address.table_id, returned as user_address_id
   user_id: string;
   full_name: string | null;
   phone_number: string | null;
@@ -258,7 +259,7 @@ export class NestDashboardService implements OnModuleInit {
   private readonly localityCache = new TtlCache<LocalityData>(SHORT_TTL_MS, 300);
   private readonly couponsCache = new TtlCache<CouponRow[]>(SHORT_TTL_MS, 10);
 
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) { }
 
   // Fill the big caches when the server starts, so the first request is not slow
   async onModuleInit(): Promise<void> {
@@ -282,7 +283,8 @@ export class NestDashboardService implements OnModuleInit {
         // Nearest saved address, only if it is within 5 km of the current location
         this.prisma.$queryRaw<AddressRow[]>`
           SELECT * FROM (
-            SELECT user_id, full_name, phone_number, society_id, address, city, state, country,
+            SELECT table_id::text AS table_id,
+                   user_id, full_name, phone_number, society_id, address, city, state, country,
                    pincode, address_type, "flat_no/floor_no" AS flat_no_floor_no,
                    "building/tower_name" AS building_tower_name, user_email, locality,
                    latitude::float8 AS latitude, longitude::float8 AS longitude, not_accept_booking,
@@ -301,7 +303,7 @@ export class NestDashboardService implements OnModuleInit {
           WHERE user_id = ${userId}
             AND (
               status = true
-              OR lower(COALESCE(status_label, '')) IN ('confirmed', 'assigned', 'ongoing', 'completed')
+              OR lower(COALESCE(status_label, '')) IN ('booked', 'confirmed', 'assigned', 'ongoing', 'completed')
             )`,
         // All active passes of the user (no LIMIT), soonest expiry first
         this.prisma.$queryRaw<ActivePassRow[]>`
@@ -611,6 +613,7 @@ export class NestDashboardService implements OnModuleInit {
     };
 
     add('userId', a.user_id);
+    add('user_address_id', a.table_id); // user_address.table_id
     add('fullName', a.full_name);
     add('phoneNumber', a.phone_number);
     add('societyId', a.society_id);

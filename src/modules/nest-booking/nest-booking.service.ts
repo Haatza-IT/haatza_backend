@@ -44,17 +44,20 @@ const MIN_LEAD_MIN = (() => {
  * 'failed' and 'cancelled' never block slots.
  */
 const BLOCKING_STATUSES: string[] = [
-  'assigned',
-  'ongoing',
-  'true',
-  BOOKING_STATUS.CONFIRMED,
-];
-
-const COMPLETED_OR_CONFIRMED_STATUSES: string[] = [
-  BOOKING_STATUS.CONFIRMED,
+  'booked',
   'assigned',
   'ongoing',
   'completed',
+  'confirmed',
+  'true',
+];
+
+const COMPLETED_OR_CONFIRMED_STATUSES: string[] = [
+  'booked',
+  'assigned',
+  'ongoing',
+  'completed',
+  'confirmed',
   'true',
 ];
 
@@ -376,6 +379,14 @@ export class NestBookingService {
     // 1. Fail early if Razorpay credentials are missing (before any DB write)
     this.razorpayService.assertConfigured();
 
+    if (dto.is_wallet_used || dto.wallet_usage > 0) {
+      throw new BadRequestException({
+        success: false,
+        message: 'Wallet payment is not available yet',
+        errors: [{ field: 'wallet_usage', message: 'Wallet payment is not available yet' }],
+      });
+    }
+
     const nowIst = Date.now() + IST_OFFSET_MS;
     const today = new Date(nowIst).toISOString().slice(0, 10);
     const nowEpochMin = nowIst / 60000;
@@ -516,13 +527,6 @@ export class NestBookingService {
         errors: [],
       });
     }
-    if (dto.wallet_usage > 0 && !dto.is_wallet_used) {
-      throw new BadRequestException({
-        success: false,
-        message: 'wallet_usage cannot be > 0 when is_wallet_used is false',
-        errors: [],
-      });
-    }
 
     const couponCode = dto.coupon_code?.trim() ?? '';
 
@@ -540,7 +544,7 @@ export class NestBookingService {
         FROM nest_bookings
         WHERE user_id = ${authUserId}
           AND (
-            status = true
+            ((status_label IS NULL OR trim(status_label) = '') AND status = true)
             OR lower(COALESCE(status_label, '')) = ANY(${COMPLETED_OR_CONFIRMED_STATUSES}::text[])
           )
       `),
@@ -1204,30 +1208,45 @@ export class NestBookingService {
   /* POST /verifypayment                                               */
   /* ================================================================ */
   async verifyPayment(authUserId: string, dto: VerifyPaymentDto): Promise<VerifyPaymentData> {
-    const rows = await this.prisma.$queryRaw<
-      {
-        bookingId: string;
-        societyId: string;
-        userId: string;
-        expertId: string;
-        status: string;
-        paymentStatus: boolean;
-        paymentId: string;
-        razorpayOrderId: string | null;
-      }[]
-    >(Prisma.sql`
-      SELECT booking_id::text         AS "bookingId",
-             society_id::text         AS "societyId",
-             user_id                  AS "userId",
-             COALESCE(expert_id, '')  AS "expertId",
-             COALESCE(NULLIF(status_label, ''), CASE WHEN status THEN 'confirmed' ELSE 'pending' END) AS status,
-             payment_status           AS "paymentStatus",
-             COALESCE(payment_id, '') AS "paymentId",
-             razorpay_order_id        AS "razorpayOrderId"
-      FROM nest_bookings
-      WHERE booking_id = ${dto.booking_id}::uuid
-      LIMIT 1
-    `);
+    const [rows, paymentOwnerRows] = await Promise.all([
+      this.prisma.$queryRaw<
+        {
+          bookingId: string;
+          societyId: string;
+          userId: string;
+          expertId: string;
+          expertName: string;
+          expertPhoto: string;
+          statusLabel: string;
+          paymentStatus: boolean;
+          paymentId: string;
+          razorpayOrderId: string | null;
+          totalAmount: number;
+        }[]
+      >(Prisma.sql`
+        SELECT booking_id::text                                                               AS "bookingId",
+               society_id::text                                                               AS "societyId",
+               user_id                                                                        AS "userId",
+               COALESCE(expert_id, '')                                                        AS "expertId",
+               COALESCE(expert_name, '')                                                      AS "expertName",
+               COALESCE(expert_photo, '')                                                     AS "expertPhoto",
+               COALESCE(NULLIF(status_label, ''), CASE WHEN status THEN 'assigned' ELSE 'pending' END) AS "statusLabel",
+               COALESCE(payment_status, false)                                                AS "paymentStatus",
+               COALESCE(payment_id, '')                                                       AS "paymentId",
+               razorpay_order_id                                                              AS "razorpayOrderId",
+               COALESCE(total_amount, 0)::float8                                              AS "totalAmount"
+        FROM nest_bookings
+        WHERE booking_id = ${dto.booking_id}::uuid
+        LIMIT 1
+      `),
+      this.prisma.$queryRaw<{ bookingId: string }[]>(Prisma.sql`
+        SELECT booking_id::text AS "bookingId"
+        FROM nest_bookings
+        WHERE payment_id = ${dto.razorpay_payment_id}
+          AND booking_id <> ${dto.booking_id}::uuid
+        LIMIT 1
+      `),
+    ]);
 
     const booking = rows[0];
     if (!booking) {
@@ -1254,6 +1273,14 @@ export class NestBookingService {
       });
     }
 
+    if (paymentOwnerRows.length > 0) {
+      throw new BadRequestException({
+        success: false,
+        message: 'Payment ID is already associated with another booking',
+        errors: [{ field: 'razorpay_payment_id', message: 'Duplicate payment_id' }],
+      });
+    }
+
     const isValidSignature = this.razorpayService.verifySignature(
       dto.razorpay_order_id,
       dto.razorpay_payment_id,
@@ -1268,29 +1295,87 @@ export class NestBookingService {
       });
     }
 
-    if (booking.paymentStatus && booking.paymentId === dto.razorpay_payment_id) {
-      return {
-        booking_id: booking.bookingId,
-        table_id: booking.bookingId,
-        society_id: Number(booking.societyId),
-        expert_id: booking.expertId,
-        status: booking.status,
-        payment_status: true,
-        payment_id: booking.paymentId,
-        razorpay_order_id: booking.razorpayOrderId,
-      };
+    // Already paid bookings: prevent overwriting with a different payment_id; return idempotently if already processed
+    if (booking.paymentStatus) {
+      if (booking.paymentId && booking.paymentId !== dto.razorpay_payment_id) {
+        throw new BadRequestException({
+          success: false,
+          message: 'Booking is already paid with a different payment ID',
+          errors: [{ field: 'razorpay_payment_id', message: 'Payment ID mismatch' }],
+        });
+      }
+
+      if (booking.expertId || booking.statusLabel.toLowerCase() !== 'booked') {
+        return {
+          booking_id: booking.bookingId,
+          table_id: booking.bookingId,
+          society_id: Number(booking.societyId),
+          status: booking.statusLabel,
+          status_label: booking.statusLabel,
+          payment_status: true,
+          payment_id: booking.paymentId || dto.razorpay_payment_id,
+          razorpay_order_id: booking.razorpayOrderId,
+          expert_id: booking.expertId,
+          expert_name: booking.expertName,
+          expert_photo: booking.expertPhoto,
+        };
+      }
+    } else {
+      // Verify live payment state, order match, currency, and amount directly with Razorpay
+      const rzPayment = await this.razorpayService.fetchPayment(dto.razorpay_payment_id);
+
+      if (rzPayment.orderId !== booking.razorpayOrderId) {
+        throw new BadRequestException({
+          success: false,
+          message: 'Payment does not belong to this booking order',
+          errors: [{ field: 'razorpay_payment_id', message: 'Order ID mismatch on Razorpay' }],
+        });
+      }
+
+      if (rzPayment.currency.toUpperCase() !== 'INR') {
+        throw new BadRequestException({
+          success: false,
+          message: 'Invalid payment currency',
+          errors: [{ field: 'razorpay_payment_id', message: 'Currency mismatch' }],
+        });
+      }
+
+      if (rzPayment.amountPaise !== toPaise(booking.totalAmount)) {
+        throw new BadRequestException({
+          success: false,
+          message: 'Payment amount does not match booking amount',
+          errors: [{ field: 'razorpay_payment_id', message: 'Amount mismatch' }],
+        });
+      }
+
+      if (rzPayment.status === 'authorized') {
+        throw new BadRequestException({
+          success: false,
+          message:
+            'Payment is authorized but not captured yet. Once captured, your booking will be confirmed automatically.',
+          errors: [{ field: 'razorpay_payment_id', message: 'Payment not captured yet' }],
+        });
+      }
+
+      if (rzPayment.status !== 'captured') {
+        throw new BadRequestException({
+          success: false,
+          message: `Payment is not captured (status: ${rzPayment.status || 'unknown'})`,
+          errors: [{ field: 'razorpay_payment_id', message: 'Payment not captured' }],
+        });
+      }
     }
 
-    return this.confirmPaidBookingTx(
-      booking.bookingId,
-      dto.razorpay_order_id,
-      dto.razorpay_payment_id,
-      authUserId,
-    );
+    return this.confirmPaymentAndAssignExpert({
+      bookingId: booking.bookingId,
+      orderId: dto.razorpay_order_id,
+      paymentId: dto.razorpay_payment_id,
+      actor: authUserId,
+    });
   }
 
   /* ================================================================ */
-  /* POST /razorpay/webhook                                            */
+  /* POST /razorpay/webhook & POST /webhook/razorpay                   */
   /* ================================================================ */
   async handleRazorpayWebhook(
     rawBody: Buffer,
@@ -1312,8 +1397,23 @@ export class NestBookingService {
     let payload: {
       event?: unknown;
       payload?: {
-        payment?: { entity?: { id?: unknown; order_id?: unknown } };
-        order?: { entity?: { id?: unknown } };
+        payment?: {
+          entity?: {
+            id?: unknown;
+            order_id?: unknown;
+            status?: unknown;
+            amount?: unknown;
+            currency?: unknown;
+          };
+        };
+        order?: {
+          entity?: {
+            id?: unknown;
+            amount?: unknown;
+            amount_paid?: unknown;
+            currency?: unknown;
+          };
+        };
       };
     };
     try {
@@ -1327,6 +1427,7 @@ export class NestBookingService {
     }
 
     const eventName = typeof payload.event === 'string' ? payload.event : '';
+    const trimmedEventId = eventId?.trim() || undefined;
     const paymentEntity = payload.payload?.payment?.entity;
     const orderEntity = payload.payload?.order?.entity;
     const orderId =
@@ -1335,68 +1436,203 @@ export class NestBookingService {
         : typeof orderEntity?.id === 'string'
           ? orderEntity.id.trim()
           : '';
-    const paymentId =
+    let paymentId =
       typeof paymentEntity?.id === 'string' ? paymentEntity.id.trim() : '';
 
     if (eventName === 'payment.captured' || eventName === 'order.paid') {
       if (!orderId) {
         this.logger.warn(
-          `Razorpay ${eventName} webhook missing order_id (eventId=${eventId ?? 'none'})`,
+          `Razorpay ${eventName} webhook missing order_id (eventId=${trimmedEventId ?? 'none'})`,
         );
+        await this.recordWebhookEventIfNew(trimmedEventId, eventName, null, paymentId || null);
         return { success: true, message: 'Webhook acknowledged' };
       }
 
-      const rows = await this.prisma.$queryRaw<{ bookingId: string }[]>(Prisma.sql`
-        SELECT booking_id::text AS "bookingId"
+      const bookingRows = await this.prisma.$queryRaw<
+        { bookingId: string; totalAmount: number }[]
+      >(Prisma.sql`
+        SELECT booking_id::text                   AS "bookingId",
+               COALESCE(total_amount, 0)::float8  AS "totalAmount"
         FROM nest_bookings
         WHERE razorpay_order_id = ${orderId}
         LIMIT 1
       `);
-      const row = rows[0];
-      if (!row) {
+      const booking = bookingRows[0];
+      if (!booking) {
         this.logger.warn(
-          `No nest_bookings row found for webhook order_id=${orderId} (eventId=${eventId ?? 'none'})`,
+          `No nest_bookings row found for webhook order_id=${orderId} (eventId=${trimmedEventId ?? 'none'})`,
+        );
+        await this.recordWebhookEventIfNew(trimmedEventId, eventName, orderId, paymentId || null);
+        return { success: true, message: 'Webhook acknowledged' };
+      }
+
+      let rzStatus =
+        typeof paymentEntity?.status === 'string' ? paymentEntity.status.toLowerCase() : '';
+      let rzAmountPaise =
+        paymentEntity?.amount !== undefined ? Number(paymentEntity.amount) : Number.NaN;
+      let rzCurrency =
+        typeof paymentEntity?.currency === 'string'
+          ? paymentEntity.currency.toUpperCase()
+          : '';
+
+      if (!paymentId || rzStatus !== 'captured' || Number.isNaN(rzAmountPaise)) {
+        if (paymentId) {
+          const fetched = await this.razorpayService.fetchPayment(paymentId);
+          if (fetched.orderId !== orderId) {
+            this.logger.warn(
+              `Webhook payment/order mismatch for booking ${booking.bookingId} (eventId=${trimmedEventId ?? 'none'})`,
+            );
+            return { success: true, message: 'Webhook acknowledged' };
+          }
+          rzStatus = fetched.status.toLowerCase();
+          rzAmountPaise = fetched.amountPaise;
+          rzCurrency = fetched.currency.toUpperCase();
+        } else {
+          const orderPayments = await this.razorpayService.fetchOrderPayments(orderId);
+          const capturedPayment = orderPayments.find((p) => p.status.toLowerCase() === 'captured');
+          if (capturedPayment) {
+            paymentId = capturedPayment.id;
+            rzStatus = capturedPayment.status.toLowerCase();
+            rzAmountPaise = capturedPayment.amountPaise;
+            rzCurrency = capturedPayment.currency.toUpperCase();
+          }
+        }
+      }
+
+      if (!paymentId || rzStatus !== 'captured') {
+        this.logger.warn(
+          `Webhook ${eventName} skipped for booking ${booking.bookingId}: payment not captured`,
         );
         return { success: true, message: 'Webhook acknowledged' };
       }
 
-      await this.confirmPaidBookingTx(
-        row.bookingId,
+      if (rzCurrency !== 'INR' || rzAmountPaise !== toPaise(booking.totalAmount)) {
+        this.logger.warn(
+          `Webhook amount/currency mismatch for booking ${booking.bookingId}; confirmation skipped`,
+        );
+        return { success: true, message: 'Webhook acknowledged' };
+      }
+
+      const duplicatePaymentOwner = await this.prisma.$queryRaw<{ bookingId: string }[]>(Prisma.sql`
+        SELECT booking_id::text AS "bookingId"
+        FROM nest_bookings
+        WHERE payment_id = ${paymentId}
+          AND booking_id <> ${booking.bookingId}::uuid
+        LIMIT 1
+      `);
+      if (duplicatePaymentOwner.length > 0) {
+        this.logger.warn(
+          `Webhook payment_id already belongs to another booking; skipping ${booking.bookingId}`,
+        );
+        return { success: true, message: 'Webhook acknowledged' };
+      }
+
+      const result = await this.confirmPaymentAndAssignExpert({
+        bookingId: booking.bookingId,
         orderId,
-        paymentId || orderId,
-        'razorpay_webhook',
-      );
-      return { success: true, message: 'Webhook processed' };
+        paymentId,
+        actor: 'razorpay_webhook',
+        webhookEventId: trimmedEventId,
+        webhookEventType: eventName,
+      });
+
+      return {
+        success: true,
+        message: result.duplicateWebhook ? 'Duplicate webhook event ignored' : 'Webhook processed',
+      };
     }
 
     if (eventName === 'payment.failed') {
+      const inserted = await this.recordWebhookEventIfNew(
+        trimmedEventId,
+        eventName,
+        orderId || null,
+        paymentId || null,
+      );
+      if (!inserted) {
+        return { success: true, message: 'Duplicate webhook event ignored' };
+      }
       this.logger.warn(
-        `Razorpay payment.failed webhook received for order_id=${orderId || 'unknown'} (eventId=${eventId ?? 'none'}); booking remains unpaid`,
+        `Razorpay payment.failed webhook received for order_id=${orderId || 'unknown'} (eventId=${trimmedEventId ?? 'none'}); booking remains unpaid`,
       );
       return { success: true, message: 'Webhook acknowledged' };
     }
 
+    await this.recordWebhookEventIfNew(
+      trimmedEventId,
+      eventName || 'unknown',
+      orderId || null,
+      paymentId || null,
+    );
     return { success: true, message: 'Webhook acknowledged' };
   }
 
+  private async recordWebhookEventIfNew(
+    eventId: string | undefined,
+    eventType: string,
+    orderId: string | null,
+    paymentId: string | null,
+  ): Promise<boolean> {
+    if (!eventId) return true;
+    const rows = await this.prisma.$queryRaw<{ event_id: string }[]>(Prisma.sql`
+      INSERT INTO razorpay_webhook_events (
+        event_id, event_type, razorpay_order_id, payment_id, status, processed_at
+      )
+      VALUES (
+        ${eventId}, ${eventType.slice(0, 50)}, ${orderId}, ${paymentId}, 'processed', NOW()
+      )
+      ON CONFLICT (event_id) DO NOTHING
+      RETURNING event_id
+    `);
+    return rows.length > 0;
+  }
+
   /* ================================================================ */
-  /* Atomic confirmation transaction (verifypayment + webhook)          */
+  /* Reusable atomic confirmation + expert assignment transaction      */
   /* ================================================================ */
-  private async confirmPaidBookingTx(
-    bookingId: string,
-    orderId: string,
-    paymentId: string,
-    actor: string,
-  ): Promise<VerifyPaymentData> {
+  private async confirmPaymentAndAssignExpert(input: {
+    bookingId: string;
+    orderId: string;
+    paymentId: string;
+    actor: string;
+    webhookEventId?: string;
+    webhookEventType?: string;
+  }): Promise<VerifyPaymentData & { duplicateWebhook?: boolean }> {
+    const { bookingId, orderId, paymentId, actor, webhookEventId, webhookEventType } = input;
+
     return this.prisma.$transaction(async (tx) => {
+      let duplicateWebhook = false;
+
+      if (webhookEventId) {
+        const insertedEvent = await tx.$queryRaw<{ event_id: string }[]>(Prisma.sql`
+          INSERT INTO razorpay_webhook_events (
+            event_id, event_type, razorpay_order_id, payment_id, status, processed_at
+          )
+          VALUES (
+            ${webhookEventId},
+            ${(webhookEventType ?? 'webhook').slice(0, 50)},
+            ${orderId},
+            ${paymentId},
+            'processed',
+            NOW()
+          )
+          ON CONFLICT (event_id) DO NOTHING
+          RETURNING event_id
+        `);
+        if (insertedEvent.length === 0) {
+          duplicateWebhook = true;
+        }
+      }
+
       const lockedRows = await tx.$queryRaw<
         {
           bookingId: string;
           societyId: string;
           userId: string;
-          userEmailId: string;
           expertId: string;
-          status: string;
+          expertName: string;
+          expertPhoto: string;
+          statusLabel: string;
           paymentStatus: boolean;
           paymentId: string;
           razorpayOrderId: string | null;
@@ -1408,8 +1644,6 @@ export class NestBookingService {
           cgst: number;
           sgst: number;
           walletUsage: number;
-          isWalletUsed: boolean;
-          walletDeducted: boolean;
           isPassBooking: boolean;
           passId: string | null;
           nestPassBookingId: string | null;
@@ -1418,35 +1652,38 @@ export class NestBookingService {
           paymentMethod: string | null;
           startedTime: Date | null;
           durationMin: number | null;
+          bookingDate: string | null;
+          bookingTime: string | null;
         }[]
       >(Prisma.sql`
-        SELECT booking_id::text                           AS "bookingId",
-               society_id::text                           AS "societyId",
-               user_id                                    AS "userId",
-               COALESCE(user_email_id, '')                AS "userEmailId",
-               COALESCE(expert_id, '')                    AS "expertId",
-               COALESCE(NULLIF(status_label, ''), CASE WHEN status THEN 'confirmed' ELSE 'pending' END) AS status,
-               COALESCE(payment_status, false)            AS "paymentStatus",
-               COALESCE(payment_id, '')                   AS "paymentId",
-               razorpay_order_id                          AS "razorpayOrderId",
-               COALESCE(total_amount, 0)::float8          AS "totalAmount",
-               COALESCE(selling_price, 0)::float8         AS "sellingPrice",
-               COALESCE(expert_mobility_fee, 0)::float8   AS "expertMobilityFee",
-               COALESCE(platform_fee, 0)::float8          AS "platformFee",
-               COALESCE(surge_fee, 0)::float8             AS "surgeFee",
-               COALESCE(cgst, 0)::float8                  AS cgst,
-               COALESCE(sgst, 0)::float8                  AS sgst,
-               COALESCE(wallet_usage, 0)::float8          AS "walletUsage",
-               COALESCE(is_wallet_used, false)            AS "isWalletUsed",
-               COALESCE(wallet_deducted, false)           AS "walletDeducted",
-               COALESCE(is_pass_booking, false)           AS "isPassBooking",
-               pass_id                                    AS "passId",
-               nest_pass_booking_id                       AS "nestPassBookingId",
-               COALESCE(pass_updated, false)              AS "passUpdated",
-               coupon_code                                AS "couponCode",
-               payment_method                             AS "paymentMethod",
-               started_time                               AS "startedTime",
-               (EXTRACT(EPOCH FROM duration) / 60)::int   AS "durationMin"
+        SELECT booking_id::text                                                               AS "bookingId",
+               society_id::text                                                               AS "societyId",
+               user_id                                                                        AS "userId",
+               COALESCE(expert_id, '')                                                        AS "expertId",
+               COALESCE(expert_name, '')                                                      AS "expertName",
+               COALESCE(expert_photo, '')                                                     AS "expertPhoto",
+               COALESCE(NULLIF(status_label, ''), CASE WHEN status THEN 'assigned' ELSE 'pending' END) AS "statusLabel",
+               COALESCE(payment_status, false)                                                AS "paymentStatus",
+               COALESCE(payment_id, '')                                                       AS "paymentId",
+               razorpay_order_id                                                              AS "razorpayOrderId",
+               COALESCE(total_amount, 0)::float8                                              AS "totalAmount",
+               COALESCE(selling_price, 0)::float8                                             AS "sellingPrice",
+               COALESCE(expert_mobility_fee, 0)::float8                                       AS "expertMobilityFee",
+               COALESCE(platform_fee, 0)::float8                                              AS "platformFee",
+               COALESCE(surge_fee, 0)::float8                                                 AS "surgeFee",
+               COALESCE(cgst, 0)::float8                                                      AS cgst,
+               COALESCE(sgst, 0)::float8                                                      AS sgst,
+               COALESCE(wallet_usage, 0)::float8                                              AS "walletUsage",
+               COALESCE(is_pass_booking, false)                                               AS "isPassBooking",
+               pass_id                                                                        AS "passId",
+               nest_pass_booking_id                                                           AS "nestPassBookingId",
+               COALESCE(pass_updated, false)                                                  AS "passUpdated",
+               coupon_code                                                                    AS "couponCode",
+               payment_method                                                                 AS "paymentMethod",
+               started_time                                                                   AS "startedTime",
+               (EXTRACT(EPOCH FROM duration) / 60)::int                                       AS "durationMin",
+               to_char(booking_date, 'YYYY-MM-DD')                                            AS "bookingDate",
+               to_char(booking_time, 'HH24:MI')                                               AS "bookingTime"
         FROM nest_bookings
         WHERE booking_id = ${bookingId}::uuid
         FOR UPDATE
@@ -1461,281 +1698,396 @@ export class NestBookingService {
         });
       }
 
-      // Already confirmed/paid: return idempotently without modifying anything
-      if (b.paymentStatus) {
+      if (duplicateWebhook) {
         return {
           booking_id: b.bookingId,
           table_id: b.bookingId,
           society_id: Number(b.societyId),
-          expert_id: b.expertId,
-          status: b.status,
-          payment_status: true,
+          status: b.statusLabel,
+          status_label: b.statusLabel,
+          payment_status: b.paymentStatus,
           payment_id: b.paymentId || paymentId,
           razorpay_order_id: b.razorpayOrderId ?? orderId,
+          expert_id: b.expertId,
+          expert_name: b.expertName,
+          expert_photo: b.expertPhoto,
+          duplicateWebhook: true,
         };
       }
 
-      // Check slot conflict for manual review (never fail a paid confirmation)
-      if (b.startedTime && b.durationMin && b.durationMin > 0) {
-        const slotEnd = new Date(b.startedTime.getTime() + b.durationMin * 60000);
-        if (b.expertId) {
-          const conflicts = await tx.$queryRaw<{ cnt: number }[]>(Prisma.sql`
-            SELECT count(*)::int AS cnt
-            FROM nest_bookings
-            WHERE booking_id <> ${b.bookingId}::uuid
-              AND expert_id = ${b.expertId}
-              AND (
-                status = true
-                OR lower(COALESCE(status_label, '')) = ANY(${BLOCKING_STATUSES}::text[])
-              )
-              AND started_time IS NOT NULL
-              AND duration IS NOT NULL
-              AND started_time < (${slotEnd}::timestamptz + interval '5 minutes')
-              AND (started_time + duration + interval '5 minutes') > ${b.startedTime}::timestamptz
-          `);
-          if ((conflicts[0]?.cnt ?? 0) > 0) {
-            this.logger.warn(
-              `Slot conflict detected during payment confirmation for booking ${b.bookingId}; confirming payment for manual review`,
-            );
-          }
-        } else {
-          const [expertCapRows, overlappingRows] = await Promise.all([
-            tx.$queryRaw<{ cnt: number }[]>(Prisma.sql`
-              SELECT count(DISTINCT expert_id)::int AS cnt
-              FROM expert_society_master
-              WHERE society_id = ${b.societyId}::bigint
-                AND is_active = true
-            `),
-            tx.$queryRaw<{ cnt: number }[]>(Prisma.sql`
-              SELECT count(*)::int AS cnt
-              FROM nest_bookings
-              WHERE booking_id <> ${b.bookingId}::uuid
-                AND society_id = ${b.societyId}::bigint
-                AND (
-                  status = true
-                  OR lower(COALESCE(status_label, '')) = ANY(${BLOCKING_STATUSES}::text[])
-                )
-                AND started_time IS NOT NULL
-                AND duration IS NOT NULL
-                AND started_time < (${slotEnd}::timestamptz + interval '5 minutes')
-                AND (started_time + duration + interval '5 minutes') > ${b.startedTime}::timestamptz
-            `),
-          ]);
-          const activeExperts = expertCapRows[0]?.cnt ?? 0;
-          const overlappingCount = overlappingRows[0]?.cnt ?? 0;
-          if (activeExperts > 0 && overlappingCount >= activeExperts) {
-            this.logger.warn(
-              `Society capacity conflict detected during payment confirmation for booking ${b.bookingId}; confirming payment for manual review`,
-            );
-          }
-        }
+      if (b.paymentStatus && b.paymentId && b.paymentId !== paymentId) {
+        throw new BadRequestException({
+          success: false,
+          message: 'Booking is already paid with a different payment ID',
+          errors: [{ field: 'razorpay_payment_id', message: 'Payment ID mismatch' }],
+        });
       }
 
-      // 1. Wallet debit (by user_email_id from user_masters)
-      let walletDeducted = b.walletDeducted;
-      const walletUsagePaise = b.isWalletUsed ? toPaise(b.walletUsage) : 0;
-      if (b.isWalletUsed && walletUsagePaise > 0 && !b.walletDeducted) {
-        const userRows = await tx.$queryRaw<{ email: string | null }[]>(Prisma.sql`
-          SELECT email
-          FROM user_masters
-          WHERE "userId" = ${b.userId}
-          LIMIT 1
-        `);
-        const walletEmail = (userRows[0]?.email ?? b.userEmailId ?? '').trim();
-
-        if (!walletEmail) {
-          this.logger.warn(
-            `Wallet debit skipped for booking ${b.bookingId}: user email unavailable; manual fix required`,
-          );
-        } else {
-          const walletRows = await tx.$queryRaw<{ wallet_id: string; balance: number }[]>(
-            Prisma.sql`
-              SELECT wallet_id, balance::float8 AS balance
-              FROM wallet
-              WHERE lower(user_email_id) = lower(${walletEmail})
-                AND status = true
-              FOR UPDATE
-              LIMIT 1
-            `,
-          );
-          const walletRow = walletRows[0];
-          if (!walletRow || toPaise(walletRow.balance) < walletUsagePaise) {
-            this.logger.warn(
-              `Wallet debit skipped for booking ${b.bookingId}: insufficient balance or missing wallet; manual fix required`,
-            );
-          } else {
-            const debitRupees = round2(walletUsagePaise / 100);
-            const beforeRupees = round2(walletRow.balance);
-            const afterRupees = round2((toPaise(beforeRupees) - walletUsagePaise) / 100);
-            const idempotencyKey = `booking:${b.bookingId}:debit`;
-            const wtxId = `WTX_${crypto.randomBytes(12).toString('hex')}`;
-
-            const insertedWtx = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
-              INSERT INTO wallet_transactions (
-                id, wallet_id, type, amount, currency,
-                balance_before, balance_after, status,
-                reference_id, purpose, meta_description,
-                initiated_by, idempotency_key, created_by, updated_by
-              )
-              VALUES (
-                ${wtxId}, ${walletRow.wallet_id}, 'debit', ${debitRupees}::numeric, 'INR',
-                ${beforeRupees}::numeric, ${afterRupees}::numeric, 'completed',
-                ${b.bookingId}, 'nest_booking', 'Wallet debit for NEST booking',
-                ${actor}, ${idempotencyKey}, ${actor}, ${actor}
-              )
-              ON CONFLICT (idempotency_key) DO NOTHING
-              RETURNING id
-            `);
-
-            if (insertedWtx.length > 0) {
-              await tx.$executeRaw(Prisma.sql`
-                UPDATE wallet
-                SET balance = ${afterRupees}::numeric,
-                    updated_by = ${actor},
-                    updated_at = NOW()
-                WHERE wallet_id = ${walletRow.wallet_id}
-              `);
-            }
-            walletDeducted = true;
-          }
-        }
+      // Already confirmed & assigned (or no longer waiting assignment): return idempotently without modifying anything
+      if (b.paymentStatus && (b.expertId || b.statusLabel.toLowerCase() !== 'booked')) {
+        return {
+          booking_id: b.bookingId,
+          table_id: b.bookingId,
+          society_id: Number(b.societyId),
+          status: b.statusLabel,
+          status_label: b.statusLabel,
+          payment_status: true,
+          payment_id: b.paymentId || paymentId,
+          razorpay_order_id: b.razorpayOrderId ?? orderId,
+          expert_id: b.expertId,
+          expert_name: b.expertName,
+          expert_photo: b.expertPhoto,
+        };
       }
 
-      // 2. Pass visit decrement (keep status = true even when remaining_visits reaches 0)
+      // First-time payment confirmation writes (pass decrement & coupon usage; wallet deduction intentionally disabled)
       let passUpdated = b.passUpdated;
-      if (b.isPassBooking && b.nestPassBookingId && !b.passUpdated) {
-        const passRows = await tx.$queryRaw<
-          { booking_id: string; remaining_visits: number | null }[]
-        >(Prisma.sql`
-          SELECT booking_id, remaining_visits
-          FROM nestpass_booking
-          WHERE booking_id = ${b.nestPassBookingId}
-            AND user_id = ${b.userId}
-          FOR UPDATE
-          LIMIT 1
-        `);
-        const passRow = passRows[0];
-        if (passRow && (passRow.remaining_visits === null || passRow.remaining_visits > 0)) {
-          await tx.$executeRaw(Prisma.sql`
-            UPDATE nestpass_booking
-            SET remaining_visits = CASE
-                  WHEN remaining_visits IS NULL THEN NULL
-                  ELSE GREATEST(0, remaining_visits - 1)
-                END,
-                completed_visits = completed_visits + 1,
-                updated_by = ${actor},
-                updated_at = NOW()
-            WHERE booking_id = ${passRow.booking_id}
-          `);
-          passUpdated = true;
-        } else {
-          this.logger.warn(
-            `Pass update skipped for booking ${b.bookingId}: pass not found or no remaining visits`,
-          );
-        }
-      }
-
-      // 3. Coupon usage (only when coupon_code exists and derived discount > 0)
-      const couponCode = b.couponCode?.trim() ?? '';
-      if (couponCode) {
-        const grossPaise =
-          toPaise(b.sellingPrice) +
-          toPaise(b.expertMobilityFee) +
-          toPaise(b.platformFee) +
-          toPaise(b.surgeFee) +
-          toPaise(b.cgst) +
-          toPaise(b.sgst);
-        const discountPaise =
-          grossPaise - toPaise(b.totalAmount) - toPaise(b.walletUsage);
-
-        if (discountPaise > 0) {
-          const couponRows = await tx.$queryRaw<
-            { id: string; code: string; discountType: string }[]
+      if (!b.paymentStatus) {
+        if (b.isPassBooking && b.nestPassBookingId && !b.passUpdated) {
+          const passRows = await tx.$queryRaw<
+            { booking_id: string; remaining_visits: number | null }[]
           >(Prisma.sql`
-            SELECT id, code, discount_type AS "discountType"
-            FROM coupons
-            WHERE lower(code) = lower(${couponCode})
+            SELECT booking_id, remaining_visits
+            FROM nestpass_booking
+            WHERE booking_id = ${b.nestPassBookingId}
+              AND user_id = ${b.userId}
             FOR UPDATE
             LIMIT 1
           `);
-          const couponRow = couponRows[0];
-          if (couponRow) {
-            const existingUsage = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
-              SELECT id
-              FROM coupon_usages
-              WHERE coupon_id = ${couponRow.id}
-                AND order_id = ${b.bookingId}
-              LIMIT 1
+          const passRow = passRows[0];
+          if (passRow && (passRow.remaining_visits === null || passRow.remaining_visits > 0)) {
+            await tx.$executeRaw(Prisma.sql`
+              UPDATE nestpass_booking
+              SET remaining_visits = CASE
+                    WHEN remaining_visits IS NULL THEN NULL
+                    ELSE GREATEST(0, remaining_visits - 1)
+                  END,
+                  completed_visits = completed_visits + 1,
+                  updated_by = ${actor},
+                  updated_at = NOW()
+              WHERE booking_id = ${passRow.booking_id}
             `);
-            if (existingUsage.length === 0) {
-              const cuId = `CU_${crypto.randomBytes(12).toString('hex')}`;
-              const mappedDiscountType = couponRow.discountType
-                .toLowerCase()
-                .startsWith('percent')
-                ? 'percentage'
-                : 'flat';
-              const discountRupees = round2(discountPaise / 100);
-              const orderAmountRupees = round2(b.totalAmount);
-
-              await tx.$executeRaw(Prisma.sql`
-                INSERT INTO coupon_usages (
-                  id, coupon_id, coupon_code, user_id, order_id,
-                  discount_amount, order_amount, status, used_at,
-                  discount_type, applied_to, payment_mode,
-                  created_by, updated_by
-                )
-                VALUES (
-                  ${cuId}, ${couponRow.id}, ${couponRow.code}, ${b.userId}, ${b.bookingId},
-                  ${discountRupees}::numeric, ${orderAmountRupees}::numeric, 'used', NOW(),
-                  ${mappedDiscountType}, 'nest_booking', ${b.paymentMethod ?? 'razorpay'},
-                  ${actor}, ${actor}
-                )
-              `);
-
-              await tx.$executeRaw(Prisma.sql`
-                UPDATE coupons
-                SET used_count = used_count + 1,
-                    updated_by = ${actor},
-                    updated_at = NOW()
-                WHERE id = ${couponRow.id}
-              `);
-            }
+            passUpdated = true;
           } else {
             this.logger.warn(
-              `Coupon usage skipped for booking ${b.bookingId}: coupon code not found`,
+              `Pass update skipped for booking ${b.bookingId}: pass not found or no remaining visits`,
             );
+          }
+        }
+
+        const couponCode = b.couponCode?.trim() ?? '';
+        if (couponCode) {
+          const grossPaise =
+            toPaise(b.sellingPrice) +
+            toPaise(b.expertMobilityFee) +
+            toPaise(b.platformFee) +
+            toPaise(b.surgeFee) +
+            toPaise(b.cgst) +
+            toPaise(b.sgst);
+          const discountPaise =
+            grossPaise - toPaise(b.totalAmount) - toPaise(b.walletUsage);
+
+          if (discountPaise > 0) {
+            const couponRows = await tx.$queryRaw<
+              { id: string; code: string; discountType: string }[]
+            >(Prisma.sql`
+              SELECT id, code, discount_type AS "discountType"
+              FROM coupons
+              WHERE lower(code) = lower(${couponCode})
+              FOR UPDATE
+              LIMIT 1
+            `);
+            const couponRow = couponRows[0];
+            if (couponRow) {
+              const existingUsage = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+                SELECT id
+                FROM coupon_usages
+                WHERE coupon_id = ${couponRow.id}
+                  AND order_id = ${b.bookingId}
+                LIMIT 1
+              `);
+              if (existingUsage.length === 0) {
+                const cuId = `CU_${crypto.randomBytes(12).toString('hex')}`;
+                const mappedDiscountType = couponRow.discountType
+                  .toLowerCase()
+                  .startsWith('percent')
+                  ? 'percentage'
+                  : 'flat';
+                const discountRupees = round2(discountPaise / 100);
+                const orderAmountRupees = round2(b.totalAmount);
+
+                await tx.$executeRaw(Prisma.sql`
+                  INSERT INTO coupon_usages (
+                    id, coupon_id, coupon_code, user_id, order_id,
+                    discount_amount, order_amount, status, used_at,
+                    discount_type, applied_to, payment_mode,
+                    created_by, updated_by
+                  )
+                  VALUES (
+                    ${cuId}, ${couponRow.id}, ${couponRow.code}, ${b.userId}, ${b.bookingId},
+                    ${discountRupees}::numeric, ${orderAmountRupees}::numeric, 'used', NOW(),
+                    ${mappedDiscountType}, 'nest_booking', ${b.paymentMethod ?? 'razorpay'},
+                    ${actor}, ${actor}
+                  )
+                `);
+
+                await tx.$executeRaw(Prisma.sql`
+                  UPDATE coupons
+                  SET used_count = used_count + 1,
+                      updated_by = ${actor},
+                      updated_at = NOW()
+                  WHERE id = ${couponRow.id}
+                `);
+              }
+            } else {
+              this.logger.warn(
+                `Coupon usage skipped for booking ${b.bookingId}: coupon code not found`,
+              );
+            }
           }
         }
       }
 
-      // 4. Confirm booking & mark paid
+      // Automatic expert assignment (or verification of pre-chosen expert) with concurrency locks
+      const assigned = await this.assignExpertAtomicallyTx(tx, {
+        bookingId: b.bookingId,
+        societyId: b.societyId,
+        preferredExpertId: b.expertId,
+        bookingDate: b.bookingDate,
+        bookingTime: b.bookingTime,
+        startedTime: b.startedTime,
+        durationMin: b.durationMin,
+      });
+
+      const finalStatusLabel = assigned ? BOOKING_STATUS.ASSIGNED : BOOKING_STATUS.BOOKED;
+      const finalExpertId = assigned ? assigned.expertId : '';
+      const finalExpertName = assigned ? assigned.expertName : '';
+      const finalExpertPhoto = assigned ? assigned.expertPhoto : '';
+
+      // Update payment & assignment details (set status = true for both booked and assigned)
       await tx.$executeRaw(Prisma.sql`
         UPDATE nest_bookings
         SET status = true,
-            status_label = ${BOOKING_STATUS.CONFIRMED},
+            status_label = ${finalStatusLabel},
             payment_id = ${paymentId},
             payment_status = true,
             confirmed_at = COALESCE(confirmed_at, NOW()),
             confirmation_done = true,
-            wallet_deducted = ${walletDeducted},
+            wallet_deducted = false,
             pass_updated = ${passUpdated},
+            expert_id = ${finalExpertId || null},
+            expert_name = ${finalExpertName || null},
+            expert_photo = ${finalExpertPhoto || null},
             updated_by = ${actor},
             updated_at = NOW()
         WHERE booking_id = ${b.bookingId}::uuid
-          AND COALESCE(payment_status, false) = false
       `);
 
       return {
         booking_id: b.bookingId,
         table_id: b.bookingId,
         society_id: Number(b.societyId),
-        expert_id: b.expertId,
-        status: BOOKING_STATUS.CONFIRMED,
+        status: finalStatusLabel,
+        status_label: finalStatusLabel,
         payment_status: true,
         payment_id: paymentId,
         razorpay_order_id: b.razorpayOrderId ?? orderId,
+        expert_id: finalExpertId,
+        expert_name: finalExpertName,
+        expert_photo: finalExpertPhoto,
       };
     }, { maxWait: 10000, timeout: 15000 });
+  }
+
+  /**
+   * Selects and locks the best available expert for the requested slot inside the caller's transaction.
+   * Priority:
+   * 1. Pre-chosen expert if still free under lock,
+   * 2. Online first (expert_live_tracking.online_status = true),
+   * 3. Fewest blocking bookings on bookingDate,
+   * 4. Deterministic expert_id ASC.
+   */
+  private async assignExpertAtomicallyTx(
+    tx: Prisma.TransactionClient,
+    args: {
+      bookingId: string;
+      societyId: string;
+      preferredExpertId: string;
+      bookingDate: string | null;
+      bookingTime: string | null;
+      startedTime: Date | null;
+      durationMin: number | null;
+    },
+  ): Promise<{ expertId: string; expertName: string; expertPhoto: string } | null> {
+    if (!args.bookingDate || !args.bookingTime || !args.startedTime || !args.durationMin || args.durationMin <= 0) {
+      return null;
+    }
+
+    const bookingStartMin = hhmmToMin(args.bookingTime);
+    if (bookingStartMin === null) return null;
+    const bookingEndMin = bookingStartMin + args.durationMin;
+
+    // Fetch experts actively mapped to this society and verified as active NEST experts in user_masters
+    const mappedExperts = await tx.$queryRaw<
+      {
+        expertId: string;
+        expertName: string;
+        expertPhoto: string;
+        onlineStatus: boolean;
+        shiftStart: string | null;
+        shiftEnd: string | null;
+      }[]
+    >(Prisma.sql`
+      SELECT esm.expert_id                           AS "expertId",
+             COALESCE(um.name, '')                   AS "expertName",
+             COALESCE(elt.expert_image, '')          AS "expertPhoto",
+             COALESCE(elt.online_status, false)      AS "onlineStatus",
+             to_char(esm.shift_start_time, 'HH24:MI') AS "shiftStart",
+             to_char(esm.shift_end_time,   'HH24:MI') AS "shiftEnd"
+      FROM expert_society_master esm
+      INNER JOIN user_masters um
+        ON um.expert_id = esm.expert_id
+      LEFT JOIN expert_live_tracking elt
+        ON elt.expert_id = esm.expert_id
+      WHERE esm.society_id = ${args.societyId}::bigint
+        AND esm.is_active = true
+        AND um."isNestExpert" = true
+        AND um.status = true
+        AND um.expert_id IS NOT NULL
+        AND um.expert_id <> ''
+    `);
+
+    const eligibleMap = new Map<
+      string,
+      { expertId: string; expertName: string; expertPhoto: string; onlineStatus: boolean }
+    >();
+    for (const row of mappedExperts) {
+      const s = hhmmToMin(row.shiftStart);
+      const e = hhmmToMin(row.shiftEnd);
+      if (s === null || e === null || e <= s) continue;
+      if (bookingStartMin >= s && bookingEndMin <= e && !eligibleMap.has(row.expertId)) {
+        eligibleMap.set(row.expertId, {
+          expertId: row.expertId,
+          expertName: row.expertName,
+          expertPhoto: row.expertPhoto,
+          onlineStatus: row.onlineStatus,
+        });
+      }
+    }
+
+    if (eligibleMap.size === 0) {
+      return null;
+    }
+
+    const candidateIds = [...eligibleMap.keys()].sort();
+
+    // Lock candidate experts in deterministic ascending expert_id order so concurrent payments cannot double-assign
+    await tx.$queryRaw(Prisma.sql`
+      SELECT "userId"
+      FROM user_masters
+      WHERE expert_id = ANY(${candidateIds}::text[])
+      ORDER BY expert_id ASC
+      FOR UPDATE
+    `);
+
+    const slotEnd = new Date(args.startedTime.getTime() + args.durationMin * 60000);
+
+    const [leaveRows, overlappingRows, dailyCountRows] = await Promise.all([
+      tx.$queryRaw<{ expertId: string; startTime: string | null; endTime: string | null }[]>(
+        Prisma.sql`
+          SELECT expert_id                      AS "expertId",
+                 to_char(start_time, 'HH24:MI') AS "startTime",
+                 to_char(end_time,   'HH24:MI') AS "endTime"
+          FROM expertleave_request
+          WHERE expert_id = ANY(${candidateIds}::text[])
+            AND status = true
+            AND leave_date = ${args.bookingDate}::date
+        `,
+      ),
+      tx.$queryRaw<{ expertId: string }[]>(Prisma.sql`
+        SELECT DISTINCT b.expert_id AS "expertId"
+        FROM nest_bookings b
+        WHERE b.booking_id <> ${args.bookingId}::uuid
+          AND b.expert_id = ANY(${candidateIds}::text[])
+          AND b.started_time IS NOT NULL
+          AND (
+            ((b.status_label IS NULL OR trim(b.status_label) = '') AND b.status = true)
+            OR lower(COALESCE(b.status_label, '')) = ANY(${BLOCKING_STATUSES}::text[])
+            OR (
+              lower(COALESCE(b.status_label, '')) = ${BOOKING_STATUS.PENDING}
+              AND b.created_at >= NOW() - interval '15 minutes'
+            )
+          )
+          AND b.started_time < (${slotEnd}::timestamptz + interval '5 minutes')
+          AND (
+            COALESCE(
+              b.completed_time,
+              b.started_time + COALESCE(b.duration, interval '0') + COALESCE(b.extended_duration, interval '0')
+            ) + interval '5 minutes'
+          ) > ${args.startedTime}::timestamptz
+      `),
+      tx.$queryRaw<{ expertId: string; cnt: number }[]>(Prisma.sql`
+        SELECT b.expert_id AS "expertId",
+               count(*)::int AS cnt
+        FROM nest_bookings b
+        WHERE b.booking_id <> ${args.bookingId}::uuid
+          AND b.expert_id = ANY(${candidateIds}::text[])
+          AND b.booking_date = ${args.bookingDate}::date
+          AND (
+            ((b.status_label IS NULL OR trim(b.status_label) = '') AND b.status = true)
+            OR lower(COALESCE(b.status_label, '')) = ANY(${COMPLETED_OR_CONFIRMED_STATUSES}::text[])
+          )
+        GROUP BY b.expert_id
+      `),
+    ]);
+
+    const excludedIds = new Set<string>(overlappingRows.map((r) => r.expertId));
+    for (const l of leaveRows) {
+      const ls = hhmmToMin(l.startTime);
+      const le = hhmmToMin(l.endTime);
+      const fullDay = ls === null || le === null || le <= ls;
+      if (fullDay || (bookingStartMin < le && bookingEndMin > ls)) {
+        excludedIds.add(l.expertId);
+      }
+    }
+
+    const dayCountByExpert = new Map<string, number>(
+      dailyCountRows.map((r) => [r.expertId, r.cnt]),
+    );
+
+    const available = candidateIds
+      .filter((id) => !excludedIds.has(id))
+      .map((id) => eligibleMap.get(id)!);
+
+    if (available.length === 0) {
+      return null;
+    }
+
+    if (args.preferredExpertId) {
+      const preferred = available.find((e) => e.expertId === args.preferredExpertId);
+      if (preferred) {
+        return {
+          expertId: preferred.expertId,
+          expertName: preferred.expertName,
+          expertPhoto: preferred.expertPhoto,
+        };
+      }
+    }
+
+    available.sort((a, b) => {
+      if (a.onlineStatus !== b.onlineStatus) return a.onlineStatus ? -1 : 1;
+      const countDiff =
+        (dayCountByExpert.get(a.expertId) ?? 0) - (dayCountByExpert.get(b.expertId) ?? 0);
+      if (countDiff !== 0) return countDiff;
+      return a.expertId.localeCompare(b.expertId);
+    });
+
+    const chosen = available[0];
+    return {
+      expertId: chosen.expertId,
+      expertName: chosen.expertName,
+      expertPhoto: chosen.expertPhoto,
+    };
   }
 
   /* ================================================================ */
@@ -1811,11 +2163,10 @@ export class NestBookingService {
           AND b.started_time IS NOT NULL
           AND b.completed_time IS NULL
           AND (
-            b.status = true
+            ((b.status_label IS NULL OR trim(b.status_label) = '') AND b.status = true)
             OR lower(COALESCE(b.status_label, '')) = ANY(${BLOCKING_STATUSES}::text[])
             OR (
-              b.status = false
-              AND lower(COALESCE(b.status_label, '')) = ${BOOKING_STATUS.PENDING}
+              lower(COALESCE(b.status_label, '')) = ${BOOKING_STATUS.PENDING}
               AND b.created_at >= NOW() - interval '15 minutes'
             )
           )

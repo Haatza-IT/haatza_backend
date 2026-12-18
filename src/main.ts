@@ -147,7 +147,10 @@ async function bootstrap() {
   });
 
   // 0. Capture unmodified raw Buffer ONLY for Razorpay webhook signature verification
-  app.use('/razorpay/webhook', express.raw({ type: 'application/json', limit: '100kb' }));
+  app.use(
+    ['/razorpay/webhook', '/webhook/razorpay'],
+    express.raw({ type: 'application/json', limit: '100kb' }),
+  );
 
   // 1. Robust JSON & URL-encoded request body parsing with trailing-comma fault tolerance
   app.use(express.text({ type: 'application/json', limit: '100kb' }));

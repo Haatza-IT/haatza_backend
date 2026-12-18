@@ -1684,3 +1684,13 @@
 
     @@index([society_id, is_active])
   }
+
+  model razorpay_webhook_events {
+    event_id          String    @id @db.VarChar(100)
+    event_type        String    @db.VarChar(50)
+    razorpay_order_id String?   @db.VarChar(50)
+    payment_id        String?   @db.VarChar(50)
+    status            String    @default("processing") @db.VarChar(30)
+    created_at        DateTime  @default(now()) @db.Timestamptz(6)
+    processed_at      DateTime? @db.Timestamptz(6)
+  }
