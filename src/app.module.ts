@@ -20,6 +20,7 @@ import { DeliveryModule } from './modules/delivery/delivery.module';
 import { SocietyModule } from './modules/society/society.module';
 import { UserAddressModule } from './modules/user-address/user-address.module';
 import { NestDashboardModule } from './modules/nest-dashboard/nest-dashboard.module';
+import { NestBookingModule } from './modules/nest-booking/nest-booking.module';
 @Module({
   imports: [
     // Rate Limiting: In-memory throttler protecting endpoints against brute-force and spamming
@@ -49,7 +50,8 @@ import { NestDashboardModule } from './modules/nest-dashboard/nest-dashboard.mod
     DeliveryModule,
     SocietyModule,
     UserAddressModule,
-     NestDashboardModule,
+    NestDashboardModule,
+    NestBookingModule
   ],
   providers: [
     {

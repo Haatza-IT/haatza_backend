@@ -369,6 +369,8 @@
     polygon     Json[]
     services    String[]
     acceptBooking Boolean  @default(true) @map("accept_booking")
+    shiftStartTime DateTime? @map("shift_start_time") @db.Time(6)
+    shiftEndTime   DateTime? @map("shift_end_time")   @db.Time(6)
 
     @@index([city, pincode], map: "idx_society_master_city_pincode")
     @@map("society_master")
@@ -1656,4 +1658,18 @@
     created_at             DateTime @default(now()) @db.Timestamptz(6)
     updated_at             DateTime @default(now()) @db.Timestamptz(6)
     wallet                 wallet   @relation(fields: [wallet_id], references: [wallet_id], onDelete: NoAction, onUpdate: NoAction)
+  }
+
+
+  model expert_society_master {
+    id               BigInt   @id @default(autoincrement())
+    expert_id        String   @db.VarChar(30)
+    society_id       BigInt
+    shift_start_time DateTime @db.Time(6)
+    shift_end_time   DateTime @db.Time(6)
+    is_active        Boolean  @default(true)
+    created_at       DateTime @default(now()) @db.Timestamptz(6)
+    updated_at       DateTime @default(now()) @db.Timestamptz(6)
+
+    @@index([society_id, is_active])
   }
