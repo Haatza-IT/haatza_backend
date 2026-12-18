@@ -2,6 +2,7 @@ import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { verifyPassword } from '../../common/utils/password.util';
+import { TtlCache } from '../../common/utils/ttl-cache';
 import type {
   CheckExpertStatusQueryDto,
   ExpertLoginEmailDto,
@@ -32,8 +33,16 @@ interface UserExpertStatusRow {
   status: boolean;
 }
 
+const STATUS_CACHE_TTL_MS = 30_000;
+const STATUS_CACHE_MAX_ENTRIES = 1_000;
+
 @Injectable()
 export class NestExpertLoginService {
+  private readonly statusCache = new TtlCache<CheckExpertStatusResponse>(
+    STATUS_CACHE_TTL_MS,
+    STATUS_CACHE_MAX_ENTRIES,
+  );
+
   constructor(
     @Inject(PrismaService)
     private readonly prisma: PrismaService,
@@ -63,17 +72,17 @@ export class NestExpertLoginService {
         expert_fcm_token,
         expert_id
       FROM user_masters
-      WHERE LOWER(email) = ${dto.email}
+      WHERE email = ${dto.email}
       LIMIT 1
     `);
 
     const user = rows[0];
-    if (!user || !user.password) {
+    if (!user || !user.password || !user.status || user.isNestExpert !== true) {
       this.throwInvalidCredentials();
     }
 
     const isPasswordValid = await verifyPassword(dto.password, user.password);
-    if (!isPasswordValid || !user.status || user.isNestExpert !== true) {
+    if (!isPasswordValid) {
       this.throwInvalidCredentials();
     }
 
@@ -97,47 +106,51 @@ export class NestExpertLoginService {
   async checkExpertStatus(
     query: CheckExpertStatusQueryDto,
   ): Promise<CheckExpertStatusResponse> {
-    const rows = query.email
-      ? await this.prisma.$queryRaw<UserExpertStatusRow[]>(Prisma.sql`
-          SELECT
-            "userId",
-            email,
-            "phoneNumber",
-            "isNestExpert",
-            status
-          FROM user_masters
-          WHERE LOWER(email) = ${query.email}
-          LIMIT 1
-        `)
-      : await this.prisma.$queryRaw<UserExpertStatusRow[]>(Prisma.sql`
-          SELECT
-            "userId",
-            email,
-            "phoneNumber",
-            "isNestExpert",
-            status
-          FROM user_masters
-          WHERE "phoneNumber" = ${query.phone_number!}
-          LIMIT 1
-        `);
+    const cacheKey = query.email ? `e:${query.email}` : `p:${query.phone_number!}`;
 
-    const user = rows[0];
-    if (!user || !user.status || user.isNestExpert !== true) {
+    return this.statusCache.get(cacheKey, async () => {
+      const rows = query.email
+        ? await this.prisma.$queryRaw<UserExpertStatusRow[]>(Prisma.sql`
+            SELECT
+              "userId",
+              email,
+              "phoneNumber",
+              "isNestExpert",
+              status
+            FROM user_masters
+            WHERE email = ${query.email}
+            LIMIT 1
+          `)
+        : await this.prisma.$queryRaw<UserExpertStatusRow[]>(Prisma.sql`
+            SELECT
+              "userId",
+              email,
+              "phoneNumber",
+              "isNestExpert",
+              status
+            FROM user_masters
+            WHERE "phoneNumber" = ${query.phone_number!}
+            LIMIT 1
+          `);
+
+      const user = rows[0];
+      if (!user || !user.status || user.isNestExpert !== true) {
+        return {
+          success: false,
+          message: NEST_EXPERT_LOGIN_MESSAGES.EXPERT_NOT_AVAILABLE,
+        };
+      }
+
       return {
-        success: false,
-        message: NEST_EXPERT_LOGIN_MESSAGES.EXPERT_NOT_AVAILABLE,
+        success: true,
+        message: NEST_EXPERT_LOGIN_MESSAGES.EXPERT_VERIFIED,
+        data: {
+          user_id: user.userId ?? '',
+          email: user.email ?? '',
+          phone_number: user.phoneNumber ?? '',
+          is_nest_expert: true,
+        },
       };
-    }
-
-    return {
-      success: true,
-      message: NEST_EXPERT_LOGIN_MESSAGES.EXPERT_VERIFIED,
-      data: {
-        user_id: user.userId ?? '',
-        email: user.email ?? '',
-        phone_number: user.phoneNumber ?? '',
-        is_nest_expert: true,
-      },
-    };
+    });
   }
 }
