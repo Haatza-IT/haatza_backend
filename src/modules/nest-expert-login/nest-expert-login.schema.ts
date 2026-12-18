@@ -49,28 +49,10 @@ export const checkExpertStatusQuerySchema = z
 
 export type CheckExpertStatusQueryDto = z.infer<typeof checkExpertStatusQuerySchema>;
 
+// user_id and expert_id are no longer accepted from the client.
+// They are looked up from user_masters using phone_number.
 export const expertVerifyOtpSchema = z.object({
   phone_number: phoneSchema,
-  user_id: z
-    .string({
-      error: (issue) =>
-        issue.input === undefined
-          ? 'user_id is required'
-          : 'user_id must be a string',
-    })
-    .trim()
-    .min(1, 'user_id is required')
-    .max(100, 'user_id is too long'),
-  expert_id: z
-    .string({
-      error: (issue) =>
-        issue.input === undefined
-          ? 'expert_id is required'
-          : 'expert_id must be a string',
-    })
-    .trim()
-    .min(1, 'expert_id is required')
-    .max(50, 'expert_id is too long'),
   otp: z
     .string({
       error: (issue) =>

@@ -56,7 +56,7 @@ export class NestExpertLoginService {
   constructor(
     @Inject(PrismaService)
     private readonly prisma: PrismaService,
-  ) {}
+  ) { }
 
   private throwInvalidCredentials(): never {
     throw new UnauthorizedException({
@@ -205,6 +205,7 @@ export class NestExpertLoginService {
 
   /**
    * Verifies a NEST expert's OTP against otp_storage and validates the expert record in user_masters.
+   * user_id and expert_id are looked up from user_masters by phone number (not supplied by the client).
    */
   async expertVerifyOtp(dto: ExpertVerifyOtpDto): Promise<ExpertVerifyOtpResponse> {
     const purpose = dto.purpose || 'login';
@@ -230,7 +231,7 @@ export class NestExpertLoginService {
           expert_fcm_token,
           expert_id
         FROM user_masters
-        WHERE "userId" = ${dto.user_id}
+        WHERE "phoneNumber" = ${dto.phone_number}
         LIMIT 1
       `),
     ]);
@@ -290,9 +291,9 @@ export class NestExpertLoginService {
       });
     }
 
-    // Validate user_masters ownership and expert details against DB (never trust client-supplied IDs blindly)
+    // Validate user_masters record and expert details from DB (nothing is trusted from the client)
     const user = userRows[0];
-    if (!user || user.phoneNumber !== dto.phone_number) {
+    if (!user) {
       throw new UnauthorizedException({
         success: false,
         message: NEST_EXPERT_LOGIN_MESSAGES.EXPERT_VERIFICATION_FAILED,
@@ -308,7 +309,7 @@ export class NestExpertLoginService {
       });
     }
 
-    if (!user.expert_id || user.expert_id !== dto.expert_id) {
+    if (!user.expert_id) {
       throw new UnauthorizedException({
         success: false,
         message: NEST_EXPERT_LOGIN_MESSAGES.EXPERT_VERIFICATION_FAILED,
