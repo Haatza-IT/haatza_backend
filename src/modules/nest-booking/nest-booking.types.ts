@@ -1,3 +1,12 @@
+export const BOOKING_STATUS = {
+  PENDING: 'pending',
+  CONFIRMED: 'confirmed',
+  FAILED: 'failed',
+  CANCELLED: 'cancelled',
+} as const;
+
+export type BookingStatus = (typeof BOOKING_STATUS)[keyof typeof BOOKING_STATUS];
+
 export interface NestDateOption {
   date: string; // YYYY-MM-DD (IST)
   label: string; // Today | Tomorrow | Mon, Tue...
@@ -40,4 +49,27 @@ export interface NestAvailabilityData {
   selectedDuration: number | null;
   slots: NestSlotOption[];
   message?: string;
+}
+
+export interface InitiateBookingData {
+  booking_id: string;
+  table_id: string;
+  society_id: number;
+  expert_id: string;
+  payment_required: boolean;
+  razorpay_order_id?: string;
+  razorpay_key_id?: string;
+  amount: number;
+  currency: 'INR';
+}
+
+export interface VerifyPaymentData {
+  booking_id: string;
+  table_id: string;
+  society_id: number;
+  expert_id: string;
+  status: string;
+  payment_status: boolean;
+  payment_id: string;
+  razorpay_order_id: string;
 }

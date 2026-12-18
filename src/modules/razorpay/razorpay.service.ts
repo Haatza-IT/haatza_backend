@@ -1,0 +1,157 @@
+import { Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import * as crypto from 'crypto';
+import Razorpay from 'razorpay';
+
+export interface CreateRazorpayOrderInput {
+  amountPaise: number;
+  currency?: 'INR';
+  receipt: string;
+  notes?: Record<string, string>;
+}
+
+export interface CreateRazorpayOrderResult {
+  orderId: string;
+  amount: number;
+  currency: string;
+}
+
+/**
+ * Encapsulates all Razorpay SDK interactions.
+ * Reads RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET exclusively through ConfigService.
+ */
+@Injectable()
+export class RazorpayService {
+  private readonly logger = new Logger(RazorpayService.name);
+  private client: Razorpay | null = null;
+  private cachedKeyId = '';
+  private cachedKeySecret = '';
+
+  constructor(
+    @Inject(ConfigService)
+    private readonly configService: ConfigService,
+  ) {}
+
+  private getCredentials(): { keyId: string; keySecret: string } {
+    const keyId = (this.configService.get<string>('RAZORPAY_KEY_ID') ?? '').trim();
+    const keySecret = (this.configService.get<string>('RAZORPAY_KEY_SECRET') ?? '').trim();
+
+    if (!keyId || !keySecret) {
+      throw new ServiceUnavailableException({
+        success: false,
+        message: 'Payment gateway credentials are not configured',
+        errors: [],
+      });
+    }
+
+    return { keyId, keySecret };
+  }
+
+  /**
+   * Fails early before any database write if Razorpay credentials are missing.
+   */
+  assertConfigured(): void {
+    this.getCredentials();
+  }
+
+  /**
+   * Returns only the public Razorpay Key ID (never the secret).
+   */
+  getKeyId(): string {
+    return this.getCredentials().keyId;
+  }
+
+  private getClient(): Razorpay {
+    const { keyId, keySecret } = this.getCredentials();
+    if (!this.client || this.cachedKeyId !== keyId || this.cachedKeySecret !== keySecret) {
+      this.client = new Razorpay({
+        key_id: keyId,
+        key_secret: keySecret,
+      });
+      this.cachedKeyId = keyId;
+      this.cachedKeySecret = keySecret;
+    }
+    return this.client;
+  }
+
+  /**
+   * Creates a Razorpay order for the given amount in paise.
+   */
+  async createOrder(input: CreateRazorpayOrderInput): Promise<CreateRazorpayOrderResult> {
+    const client = this.getClient();
+    const currency = input.currency ?? 'INR';
+    const receipt = input.receipt.slice(0, 40);
+
+    try {
+      const order = await client.orders.create({
+        amount: input.amountPaise,
+        currency,
+        receipt,
+        notes: input.notes,
+      });
+
+      if (!order?.id) {
+        throw new Error('Razorpay returned an order without an id');
+      }
+
+      return {
+        orderId: String(order.id),
+        amount: Number(order.amount ?? input.amountPaise),
+        currency: String(order.currency ?? currency),
+      };
+    } catch (err) {
+      const safeReason = err instanceof Error ? err.message : 'Order creation failed';
+      this.logger.error(`Razorpay order creation failed for receipt=${receipt}: ${safeReason}`);
+      throw new ServiceUnavailableException({
+        success: false,
+        message: 'Unable to initiate payment order right now. Please try again.',
+        errors: [],
+      });
+    }
+  }
+
+  private safeCompareHex(expectedHex: string, suppliedSignature: string): boolean {
+    const normalizedSupplied = (suppliedSignature ?? '').trim().toLowerCase();
+    const expectedLower = expectedHex.toLowerCase();
+    if (!normalizedSupplied) return false;
+    const suppliedBuf = Buffer.from(normalizedSupplied, 'utf8');
+    const expectedBuf = Buffer.from(expectedLower, 'utf8');
+    if (suppliedBuf.length !== expectedBuf.length) {
+      return false;
+    }
+    return crypto.timingSafeEqual(suppliedBuf, expectedBuf);
+  }
+
+  /**
+   * Verifies Razorpay Checkout signature: HMAC SHA256("order_id|payment_id", RAZORPAY_KEY_SECRET).
+   * Uses timing-safe comparison and never logs signatures or secrets.
+   */
+  verifySignature(orderId: string, paymentId: string, signature: string): boolean {
+    const { keySecret } = this.getCredentials();
+    const expected = crypto
+      .createHmac('sha256', keySecret)
+      .update(`${orderId}|${paymentId}`)
+      .digest('hex');
+    return this.safeCompareHex(expected, signature);
+  }
+
+  /**
+   * Verifies Razorpay webhook signature using RAZORPAY_WEBHOOK_SECRET against raw request body bytes.
+   * Throws 503 if RAZORPAY_WEBHOOK_SECRET is not configured. Never logs secrets or raw bodies.
+   */
+  verifyWebhookSignature(rawBody: Buffer | string, signature: string): boolean {
+    const webhookSecret = (this.configService.get<string>('RAZORPAY_WEBHOOK_SECRET') ?? '').trim();
+    if (!webhookSecret) {
+      throw new ServiceUnavailableException({
+        success: false,
+        message: 'Payment webhook secret is not configured',
+        errors: [],
+      });
+    }
+    const expected = crypto
+      .createHmac('sha256', webhookSecret)
+      .update(rawBody)
+      .digest('hex');
+    return this.safeCompareHex(expected, signature);
+  }
+}

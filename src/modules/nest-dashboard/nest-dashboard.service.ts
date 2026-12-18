@@ -298,7 +298,11 @@ export class NestDashboardService implements OnModuleInit {
           LIMIT 1`,
         this.prisma.$queryRaw<{ total: number }[]>`
           SELECT count(*)::int AS total FROM nest_bookings
-          WHERE user_id = ${userId} AND status = true`,
+          WHERE user_id = ${userId}
+            AND (
+              status = true
+              OR lower(COALESCE(status_label, '')) IN ('confirmed', 'assigned', 'ongoing', 'completed')
+            )`,
         // All active passes of the user (no LIMIT), soonest expiry first
         this.prisma.$queryRaw<ActivePassRow[]>`
           SELECT pass_id, remaining_visits, total_visits, expired_on, duration

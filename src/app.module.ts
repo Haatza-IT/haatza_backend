@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule, ThrottlerGuard, seconds } from '@nestjs/throttler';
 import { PrismaModule } from './database/prisma.module';
@@ -22,8 +23,10 @@ import { UserAddressModule } from './modules/user-address/user-address.module';
 import { NestDashboardModule } from './modules/nest-dashboard/nest-dashboard.module';
 import { NestBookingModule } from './modules/nest-booking/nest-booking.module';
 import { NestExpertLoginModule } from './modules/nest-expert-login/nest-expert-login.module';
+import { RazorpayModule } from './modules/razorpay/razorpay.module';
 @Module({
   imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
     // Rate Limiting: In-memory throttler protecting endpoints against brute-force and spamming
     // Default limit: 60 requests per minute per IP for general endpoints
     ThrottlerModule.forRoot([
@@ -54,6 +57,7 @@ import { NestExpertLoginModule } from './modules/nest-expert-login/nest-expert-l
     NestDashboardModule,
     NestBookingModule,
     NestExpertLoginModule,
+    RazorpayModule,
   ],
   providers: [
     {
