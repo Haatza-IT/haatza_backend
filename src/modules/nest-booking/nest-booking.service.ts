@@ -944,15 +944,23 @@ export class NestBookingService {
       const existingRows = await tx.$queryRaw<{
         bookingId: string;
         societyId: string;
+        passId: string;
+        nestPassBookingId: string;
         expertId: string;
+        expertName: string;
+        expertPhoto: string;
         totalAmount: number;
         razorpayOrderId: string | null;
       }[]>(Prisma.sql`
-        SELECT booking_id::text          AS "bookingId",
-               society_id::text          AS "societyId",
-               COALESCE(expert_id, '')   AS "expertId",
-               total_amount::float8      AS "totalAmount",
-               razorpay_order_id         AS "razorpayOrderId"
+        SELECT booking_id::text                   AS "bookingId",
+               society_id::text                   AS "societyId",
+               COALESCE(pass_id, '')              AS "passId",
+               COALESCE(nest_pass_booking_id, '') AS "nestPassBookingId",
+               COALESCE(expert_id, '')            AS "expertId",
+               COALESCE(expert_name, '')          AS "expertName",
+               COALESCE(expert_photo, '')         AS "expertPhoto",
+               total_amount::float8               AS "totalAmount",
+               razorpay_order_id                  AS "razorpayOrderId"
         FROM nest_bookings
         WHERE user_id = ${authUserId}
           AND society_id = ${dto.society_id}::bigint
@@ -969,13 +977,24 @@ export class NestBookingService {
         const existing = existingRows[0];
         return {
           bookingId: existing.bookingId,
+          passId: existing.passId,
+          nestPassBookingId: existing.nestPassBookingId,
           expertId: existing.expertId,
+          expertName: existing.expertName,
+          expertPhoto: existing.expertPhoto,
           existingOrderId: existing.razorpayOrderId,
           amountPaise: toPaise(existing.totalAmount),
         };
       }
 
-      const inserted = await tx.$queryRaw<{ bookingId: string; expertId: string }[]>(Prisma.sql`
+      const inserted = await tx.$queryRaw<{
+        bookingId: string;
+        passId: string;
+        nestPassBookingId: string;
+        expertId: string;
+        expertName: string;
+        expertPhoto: string;
+      }[]>(Prisma.sql`
         INSERT INTO nest_bookings (
           status,
           status_label,
@@ -1067,12 +1086,21 @@ export class NestBookingService {
           0,
           ${dto.user_address_id}::uuid
         )
-        RETURNING booking_id::text AS "bookingId", COALESCE(expert_id, '') AS "expertId"
+        RETURNING booking_id::text                   AS "bookingId",
+                  COALESCE(pass_id, '')              AS "passId",
+                  COALESCE(nest_pass_booking_id, '') AS "nestPassBookingId",
+                  COALESCE(expert_id, '')            AS "expertId",
+                  COALESCE(expert_name, '')          AS "expertName",
+                  COALESCE(expert_photo, '')         AS "expertPhoto"
       `);
 
       return {
         bookingId: inserted[0].bookingId,
+        passId: inserted[0].passId,
+        nestPassBookingId: inserted[0].nestPassBookingId,
         expertId: inserted[0].expertId,
+        expertName: inserted[0].expertName,
+        expertPhoto: inserted[0].expertPhoto,
         existingOrderId: null as string | null,
         amountPaise: payablePaise,
       };
@@ -1084,7 +1112,11 @@ export class NestBookingService {
         booking_id: txResult.bookingId,
         table_id: txResult.bookingId,
         society_id: dto.society_id,
+        pass_id: txResult.passId,
+        nest_pass_booking_id: txResult.nestPassBookingId,
         expert_id: txResult.expertId,
+        expert_name: txResult.expertName,
+        expert_photo: txResult.expertPhoto,
         payment_required: false,
         amount: 0,
         currency: 'INR',
@@ -1097,7 +1129,11 @@ export class NestBookingService {
         booking_id: txResult.bookingId,
         table_id: txResult.bookingId,
         society_id: dto.society_id,
+        pass_id: txResult.passId,
+        nest_pass_booking_id: txResult.nestPassBookingId,
         expert_id: txResult.expertId,
+        expert_name: txResult.expertName,
+        expert_photo: txResult.expertPhoto,
         payment_required: true,
         razorpay_order_id: txResult.existingOrderId,
         razorpay_key_id: this.razorpayService.getKeyId(),
@@ -1151,7 +1187,11 @@ export class NestBookingService {
       booking_id: txResult.bookingId,
       table_id: txResult.bookingId,
       society_id: dto.society_id,
+      pass_id: txResult.passId,
+      nest_pass_booking_id: txResult.nestPassBookingId,
       expert_id: txResult.expertId,
+      expert_name: txResult.expertName,
+      expert_photo: txResult.expertPhoto,
       payment_required: true,
       razorpay_order_id: orderResult.orderId,
       razorpay_key_id: this.razorpayService.getKeyId(),

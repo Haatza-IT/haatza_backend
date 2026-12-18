@@ -55,7 +55,11 @@ export interface InitiateBookingData {
   booking_id: string;
   table_id: string;
   society_id: number;
+  pass_id: string;
+  nest_pass_booking_id: string;
   expert_id: string;
+  expert_name: string;
+  expert_photo: string;
   payment_required: boolean;
   razorpay_order_id?: string;
   razorpay_key_id?: string;
