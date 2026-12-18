@@ -96,6 +96,7 @@ export class NestExpertLoginService {
         phone_number: user.phoneNumber ?? '',
         expert_fcm_token: user.expert_fcm_token ?? '',
         expert_id: user.expert_id ?? '',
+        is_nest_expert: Boolean(user.isNestExpert),
       },
     };
   }

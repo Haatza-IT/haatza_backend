@@ -5,6 +5,7 @@ export interface ExpertLoginData {
   phone_number: string;
   expert_fcm_token: string;
   expert_id: string;
+  is_nest_expert: boolean;
 }
 
 export interface ExpertLoginResponse {
