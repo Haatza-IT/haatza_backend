@@ -5,7 +5,7 @@ import { nestDashboardQuerySchema, NestDashboardQuery } from './nest-dashboard.s
 
 @Controller()
 export class NestDashboardController {
-  constructor(@Inject(NestDashboardService) private readonly service: NestDashboardService) {}
+  constructor(@Inject(NestDashboardService) private readonly service: NestDashboardService) { }
 
   @Get('nestdashboard')
   get(@Query(new ZodValidationPipe(nestDashboardQuerySchema)) query: NestDashboardQuery) {

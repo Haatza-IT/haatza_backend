@@ -24,6 +24,8 @@ import { NestDashboardModule } from './modules/nest-dashboard/nest-dashboard.mod
 import { NestBookingModule } from './modules/nest-booking/nest-booking.module';
 import { NestExpertLoginModule } from './modules/nest-expert-login/nest-expert-login.module';
 import { RazorpayModule } from './modules/razorpay/razorpay.module';
+import { BookingsModule } from './modules/bookings/bookings.module';
+import { NestBookingDetailsModule } from './modules/nestbooking-details/nestbooking-details.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
@@ -58,6 +60,8 @@ import { RazorpayModule } from './modules/razorpay/razorpay.module';
     NestBookingModule,
     NestExpertLoginModule,
     RazorpayModule,
+    BookingsModule,
+    NestBookingDetailsModule,
   ],
   providers: [
     {
@@ -66,4 +70,4 @@ import { RazorpayModule } from './modules/razorpay/razorpay.module';
     },
   ],
 })
-export class AppModule {}
+export class AppModule { }

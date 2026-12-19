@@ -40,6 +40,7 @@ interface UserExpertStatusRow {
   phoneNumber: string;
   isNestExpert: boolean;
   status: boolean;
+  expert_id: string | null;
 }
 
 const STATUS_CACHE_TTL_MS = 30_000;
@@ -165,7 +166,8 @@ export class NestExpertLoginService {
               email,
               "phoneNumber",
               "isNestExpert",
-              status
+              status,
+              expert_id
             FROM user_masters
             WHERE email = ${query.email}
             LIMIT 1
@@ -176,7 +178,8 @@ export class NestExpertLoginService {
               email,
               "phoneNumber",
               "isNestExpert",
-              status
+              status,
+              expert_id
             FROM user_masters
             WHERE "phoneNumber" = ${query.phone_number!}
             LIMIT 1
@@ -195,6 +198,7 @@ export class NestExpertLoginService {
         message: NEST_EXPERT_LOGIN_MESSAGES.EXPERT_VERIFIED,
         data: {
           user_id: user.userId ?? '',
+          expert_id: user.expert_id ?? '',
           email: user.email ?? '',
           phone_number: user.phoneNumber ?? '',
           is_nest_expert: true,

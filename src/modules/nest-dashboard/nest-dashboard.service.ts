@@ -70,12 +70,19 @@ interface AreaRow {
 
 interface PassSaleRow {
   passId: string;
+  tableId: string | null;
   dashboardBanner: string | null;
   popupBanner: string | null;
   areaName: string | null;
   passType: string | null;
   totalVisits: number | null;
   price: number;
+  mrp: number | null;
+  pricePerVisit: number | null;
+  expertMobilityFee: number | null;
+  platformFee: number | null;
+  governmentTax: number | null;
+  maximumSellingCount: number | null;
   validityDays: number | null;
   sequence: number | null;
   expiryDate: Date | null;
@@ -104,6 +111,7 @@ interface CouponRow {
 
 interface ActivePassRow {
   pass_id: string;
+  passBookingId: string;
   remaining_visits: number | null;
   total_visits: number | null;
   expired_on: Date | null;
@@ -138,18 +146,27 @@ interface DurationOut {
   expertMobilityFee: number;
   platformFee: number;
   passId: string;
+  passBookingId: string;
+  remainingVisits: number;
   acceptSchedule: boolean;
   acceptInstant: boolean;
 }
 
 interface PassOut {
   passId: string;
+  tableId: string;
   dashboardBanner: string;
   popupBanner: string;
   areaName: string;
   passType: string;
   totalVisits: number;
   price: number;
+  mrp: number;
+  pricePerVisit: number;
+  expertMobilityFee: number;
+  platformFee: number;
+  governmentTax: number;
+  maximumSellingCount: number;
   validityDays: number;
   sequence: number;
   expiryDate: string;
@@ -302,12 +319,12 @@ export class NestDashboardService implements OnModuleInit {
           SELECT count(*)::int AS total FROM nest_bookings
           WHERE user_id = ${userId}
             AND (
-              status = true
-              OR lower(COALESCE(status_label, '')) IN ('booked', 'confirmed', 'assigned', 'ongoing', 'completed')
+              ((status_label IS NULL OR trim(status_label) = '') AND status = true)
+              OR lower(COALESCE(status_label, '')) IN ('booked', 'reschedule', 'confirmed', 'assigned', 'ongoing', 'completed')
             )`,
         // All active passes of the user (no LIMIT), soonest expiry first
         this.prisma.$queryRaw<ActivePassRow[]>`
-          SELECT pass_id, remaining_visits, total_visits, expired_on, duration
+          SELECT pass_id, booking_id AS "passBookingId", remaining_visits, total_visits, expired_on, duration
           FROM nestpass_booking
           WHERE user_id = ${userId} AND status = true
             AND (expired_on IS NULL OR expired_on > now())
@@ -373,6 +390,8 @@ export class NestDashboardService implements OnModuleInit {
         expertMobilityFee: num(d.expert_mobility_fee),
         platformFee: num(d.platform_fee),
         passId: str(activeMatch?.pass_id),
+        passBookingId: str(activeMatch?.passBookingId),
+        remainingVisits: num(activeMatch?.remaining_visits),
         acceptSchedule: d.accept_schedule === true,
         acceptInstant: bookingAllowed && d.accept_instance === true && this.canBookInstantly(area, d.duration),
       };
@@ -386,12 +405,19 @@ export class NestDashboardService implements OnModuleInit {
       .filter((p) => !activePassIds.has(p.passId))
       .map((p) => ({
         passId: str(p.passId),
+        tableId: str(p.tableId),
         dashboardBanner: str(p.dashboardBanner),
         popupBanner: str(p.popupBanner),
         areaName: str(p.areaName),
         passType: str(p.passType),
         totalVisits: num(p.totalVisits),
         price: num(p.price),
+        mrp: num(p.mrp),
+        pricePerVisit: num(p.pricePerVisit),
+        expertMobilityFee: num(p.expertMobilityFee),
+        platformFee: num(p.platformFee),
+        governmentTax: num(p.governmentTax),
+        maximumSellingCount: num(p.maximumSellingCount),
         validityDays: num(p.validityDays),
         sequence: num(p.sequence),
         expiryDate: iso(p.expiryDate),
@@ -476,11 +502,21 @@ export class NestDashboardService implements OnModuleInit {
           ) p ON true
           WHERE lower(d.area_name) = lower(${locality}) AND d.status = true
           ORDER BY d.sequence NULLS LAST, d.duration`,
+        // Passes on sale in this area, including the new pricing fields
         this.prisma.$queryRaw<PassSaleRow[]>`
-          SELECT pass_id AS "passId", dashboard_banner AS "dashboardBanner",
+          SELECT pass_id AS "passId",
+                 table_id::text AS "tableId",
+                 dashboard_banner AS "dashboardBanner",
                  pop_up_banner AS "popupBanner", area_name AS "areaName",
                  pass_type AS "passType", total_visits AS "totalVisits",
-                 price::float8 AS price, validity_days AS "validityDays",
+                 price::float8 AS price,
+                 mrp::float8 AS mrp,
+                 price_per_visit::float8 AS "pricePerVisit",
+                 expert_mobility_fee::float8 AS "expertMobilityFee",
+                 platform_fee::float8 AS "platformFee",
+                 government_tax::float8 AS "governmentTax",
+                 maximum_selling_count AS "maximumSellingCount",
+                 validity_days AS "validityDays",
                  sequence, expiry_date AS "expiryDate", duration::text AS duration
           FROM nest_pass
           WHERE lower(area_name) = lower(${locality}) AND lower(status::text) = 'true'

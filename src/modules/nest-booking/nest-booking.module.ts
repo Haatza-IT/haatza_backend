@@ -10,4 +10,4 @@ import { NestBookingService } from './nest-booking.service';
   providers: [NestBookingService],
   exports: [NestBookingService],
 })
-export class NestBookingModule {}
+export class NestBookingModule { }

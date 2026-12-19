@@ -6,4 +6,4 @@ import { NestDashboardService } from './nest-dashboard.service';
   controllers: [NestDashboardController],
   providers: [NestDashboardService],
 })
-export class NestDashboardModule {}
+export class NestDashboardModule { }

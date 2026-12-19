@@ -31,7 +31,7 @@ import {
 export class NestBookingController {
   constructor(
     @Inject(NestBookingService) private readonly service: NestBookingService,
-  ) {}
+  ) { }
 
   /**
    * GET /nest-booking/availability?user_id=..&society_id=..[&date=YYYY-MM-DD&duration=60]

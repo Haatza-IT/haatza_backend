@@ -16,6 +16,7 @@ export interface ExpertLoginResponse {
 
 export interface CheckExpertStatusData {
   user_id: string;
+  expert_id: string;
   email: string;
   phone_number: string;
   is_nest_expert: boolean;
