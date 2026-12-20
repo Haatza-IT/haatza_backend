@@ -19,6 +19,9 @@ const asBoolean = (value: unknown): boolean => value === true;
  * Fetches a single booking row from public.nest_bookings by booking_id (table_id).
  * Uses unique-key LEFT JOINs on public.user_masters (expert_id) and
  * public.society_master (society_id) so at most one row is ever returned.
+ * A LEFT JOIN LATERAL with LIMIT 1 on public.nest_duration (area_name = booking locality,
+ * duration = booking duration in minutes) adds the extended details without ever
+ * producing more than one row.
  */
 export async function fetchNestBookingDetailsRow(
     prisma: PrismaService,
@@ -96,10 +99,23 @@ export async function fetchNestBookingDetailsRow(
             COALESCE(nb.is_wallet_used, false)                        AS is_wallet_used,
             COALESCE(nb.cgst, 0)::float8                              AS cgst,
             COALESCE(nb.sgst, 0)::float8                              AS sgst,
-            COALESCE(nb.igst, 0)::float8                              AS igst
+            COALESCE(nb.igst, 0)::float8                              AS igst,
+
+            -- I. OTP and Extended Details
+            COALESCE(nb.otp, '')                                      AS otp,
+            nd.extended_details                                       AS extended_details
         FROM public.nest_bookings nb
         LEFT JOIN public.user_masters em ON em.expert_id = nb.expert_id
         LEFT JOIN public.society_master sm ON sm.society_id = nb.society_id
+        -- nest_duration row for this booking: area_name = booking locality, duration = booking duration (minutes).
+        -- to_jsonb(d) -> 'extended_details' reads the column by name, so change that key if your column is named differently.
+        LEFT JOIN LATERAL (
+            SELECT to_jsonb(d) -> 'extended_details' AS extended_details
+            FROM public.nest_duration d
+            WHERE lower(trim(d.area_name)) = lower(trim(nb.locality))
+              AND d.duration = (EXTRACT(EPOCH FROM nb.duration) / 60)::int
+            LIMIT 1
+        ) nd ON true
         WHERE nb.booking_id = ${bookingId}::uuid
         LIMIT 1
     `);
@@ -108,8 +124,9 @@ export async function fetchNestBookingDetailsRow(
 }
 
 /**
- * Maps a raw booking details row to the canonical 49-field response object
+ * Maps a raw booking details row to the canonical 51-field response object
  * with strict type-aware defaults (no null or undefined values anywhere).
+ * extended_details falls back to an empty array when nest_duration has no matching row or no value.
  */
 export function mapNestBookingDetails(
     row: NestBookingDetailsRow,
@@ -171,5 +188,8 @@ export function mapNestBookingDetails(
         cgst: asNumber(row.cgst),
         sgst: asNumber(row.sgst),
         igst: asNumber(row.igst),
+
+        otp: asString(row.otp),
+        extended_details: row.extended_details ?? [],
     };
 }

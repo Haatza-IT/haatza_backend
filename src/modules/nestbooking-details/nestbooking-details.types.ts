@@ -63,6 +63,12 @@ export interface NestBookingDetails {
     cgst: number;
     sgst: number;
     igst: number;
+
+    // I. OTP and Extended Details
+    /** nest_bookings.otp, "" when not set */
+    otp: string;
+    /** nest_duration.extended_details for this booking's locality + duration, [] when none */
+    extended_details: unknown;
 }
 
 export interface NestBookingDetailsRow {
@@ -123,4 +129,7 @@ export interface NestBookingDetailsRow {
     cgst: number;
     sgst: number;
     igst: number;
+
+    otp: string;
+    extended_details: unknown;
 }

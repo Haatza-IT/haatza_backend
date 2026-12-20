@@ -1088,6 +1088,9 @@ export class NestBookingService {
     const totalAmountRupees = payablePaise / 100;
     const walletUsageRupees = walletUsagePaise / 100;
     const resolvedLocality = dto.locality ?? society.locality;
+    // 4-digit OTP saved in nest_bookings.otp as part of the same INSERT (no SMS / no logging).
+    // If a duplicate pending booking is found below, the INSERT is skipped and this value is unused.
+    const bookingOtp = generateFourDigitOtp();
 
     const txResult = await this.prisma.$transaction(async (tx) => {
       // Lock society+date so simultaneous customers cannot exceed available expert capacity
@@ -1233,7 +1236,8 @@ export class NestBookingService {
           cgst,
           sgst,
           igst,
-          user_address_id
+          user_address_id,
+          otp
         ) VALUES (
           ${initialStatus.status},
           ${initialStatus.statusLabel},
@@ -1278,7 +1282,8 @@ export class NestBookingService {
           ${expectedCgst}::numeric,
           ${expectedSgst}::numeric,
           0,
-          ${dto.user_address_id}::uuid
+          ${dto.user_address_id}::uuid,
+          ${bookingOtp}
         )
         RETURNING booking_id::text                   AS "bookingId",
                   COALESCE(pass_id, '')              AS "passId",
@@ -1397,12 +1402,6 @@ export class NestBookingService {
         isNew: true,
       };
     }, { maxWait: 10000, timeout: 15000 });
-
-    // Generate a random 4-digit OTP (1000–9999) after successful booking insertion (no SMS / no logging).
-    // Storage and API exposure intentionally deferred pending approval.
-    if (txResult.isNew) {
-      generateFourDigitOtp();
-    }
 
     // 8. Payable amount is 0
     if (txResult.amountPaise === 0) {
