@@ -1,9 +1,7 @@
 import {
-    Body,
     Controller,
-    HttpCode,
-    HttpStatus,
-    Post,
+    Get,
+    Query,
     UsePipes,
     ValidationPipe,
 } from '@nestjs/common';
@@ -16,11 +14,10 @@ import { CheckHaatzaSellerService } from './checkhaatzaseller.service';
 export class CheckHaatzaSellerController {
     constructor(private readonly service: CheckHaatzaSellerService) { }
 
-    // POST /seller/checkhaatzaseller
-    @Post('checkhaatzaseller')
-    @HttpCode(HttpStatus.OK)
+    // GET /seller/checkhaatzaseller?email=...&phoneNumber=...
+    @Get('checkhaatzaseller')
     @Throttle({ default: { limit: 10, ttl: seconds(60) } })
-    check(@Body() dto: CheckSellerDto) {
+    check(@Query() dto: CheckSellerDto) {
         return this.service.check(dto);
     }
 }
