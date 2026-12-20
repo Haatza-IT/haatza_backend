@@ -16,8 +16,8 @@ import { CheckHaatzaSellerService } from './checkhaatzaseller.service';
 export class CheckHaatzaSellerController {
     constructor(private readonly service: CheckHaatzaSellerService) { }
 
-    // POST /seller/check
-    @Post('check')
+    // POST /seller/checkhaatzaseller
+    @Post('checkhaatzaseller')
     @HttpCode(HttpStatus.OK)
     @Throttle({ default: { limit: 10, ttl: seconds(60) } })
     check(@Body() dto: CheckSellerDto) {
