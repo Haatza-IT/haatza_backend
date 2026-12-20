@@ -30,6 +30,7 @@ export async function fetchNestBookingDetailsRow(
 
             -- A. Booking Information
             COALESCE(nb.status_label, '')                             AS status_label,
+            COALESCE(nb.accept_extended, false)                       AS accept_extended,
             nb.booking_id::text                                       AS booking_id,
             COALESCE(to_char(nb.requested_at AT TIME ZONE 'UTC',
                 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), '')                 AS requested_at,
@@ -107,7 +108,7 @@ export async function fetchNestBookingDetailsRow(
 }
 
 /**
- * Maps a raw booking details row to the canonical 48-field response object
+ * Maps a raw booking details row to the canonical 49-field response object
  * with strict type-aware defaults (no null or undefined values anywhere).
  */
 export function mapNestBookingDetails(
@@ -115,6 +116,7 @@ export function mapNestBookingDetails(
 ): NestBookingDetails {
     return {
         status_label: asString(row.status_label),
+        accept_extended: asBoolean(row.accept_extended),
         booking_id: asString(row.booking_id),
         requested_at: asString(row.requested_at),
         started_time: asString(row.started_time),

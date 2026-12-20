@@ -1,6 +1,7 @@
 export interface NestBookingDetails {
     // A. Booking Information
     status_label: string;
+    accept_extended: boolean;
     booking_id: string;
     requested_at: string;
     started_time: string;
@@ -67,6 +68,7 @@ export interface NestBookingDetails {
 export interface NestBookingDetailsRow {
     owner_id: string;
     status_label: string;
+    accept_extended: boolean;
     booking_id: string;
     requested_at: string;
     started_time: string;
