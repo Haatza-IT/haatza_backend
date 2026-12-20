@@ -130,6 +130,12 @@ interface LocalityData {
   area: AreaRow | undefined;
 }
 
+// CHANGED (1): how many experts belong to a society and how many of them are free right now
+interface ExpertAvailabilityRow {
+  total: number;
+  free: number;
+}
+
 // ----- shapes returned to the app -----
 
 // Object with only the fields that actually have a value
@@ -355,14 +361,19 @@ export class NestDashboardService implements OnModuleInit {
 
     const locality = address.locality;
 
+    // CHANGED (2a): society is found before Round 2 (it was found after Round 2 before),
+    // because the expert availability check below needs the society id
+    const society = this.findSociety(societies, address);
+
     // Round 2: from the cache (no database call when the cache is warm)
-    const [localityData, couponRowsAll] = await Promise.all([
+    // CHANGED (2b): added the live expert availability check for the society (not cached)
+    const [localityData, couponRowsAll, expertsAvailable] = await Promise.all([
       this.getLocalityData(locality),
       this.getCoupons(couponType),
+      this.getSocietyExpertAvailability(society?.societyId ?? address.society_id),
     ]);
 
     const { durations: durationRows, area } = localityData;
-    const society = this.findSociety(societies, address);
     const insideServiceArea = this.isInsideServiceArea(society, area, latitude, longitude);
     const available = insideServiceArea && !!area && durationRows.length > 0;
 
@@ -436,7 +447,8 @@ export class NestDashboardService implements OnModuleInit {
       passes,
       activePass: passRows.map((r) => this.mapActivePass(r)),
       // true if at least one duration can be booked right now
-      acceptInstantBooking: durations.some((d) => d.acceptInstant),
+      // CHANGED (3): also false when every expert of the society is busy
+      acceptInstantBooking: durations.some((d) => d.acceptInstant) && expertsAvailable,
     };
   }
 
@@ -545,6 +557,34 @@ export class NestDashboardService implements OnModuleInit {
         WHERE c.type = ${couponType} AND c.status = true AND c.deleted_at IS NULL
         ORDER BY c.created_at ASC`,
     );
+  }
+
+  // CHANGED (4): live check (not cached) - is at least one expert of this society free?
+  // Experts of the society = active rows in expert_society_master.
+  // An expert is busy if he has any booking in assigned / booked / ongoing / reschedule.
+  // Returns false only when the society has experts and ALL of them are busy.
+  // If the society id is missing or no expert is mapped to the society, it returns true
+  // (so the old behaviour does not change).
+  private async getSocietyExpertAvailability(societyId: string | null | undefined): Promise<boolean> {
+    const id = societyId?.trim();
+    if (!id || !/^\d+$/.test(id)) return true;
+
+    const rows = await this.prisma.$queryRaw<ExpertAvailabilityRow[]>`
+      SELECT count(*)::int AS total,
+             (count(*) FILTER (WHERE NOT EXISTS (
+               SELECT 1 FROM nest_bookings b
+               WHERE b.expert_id = e.expert_id
+                 AND lower(trim(COALESCE(b.status_label, ''))) IN ('assigned', 'booked', 'ongoing', 'reschedule')
+             )))::int AS free
+      FROM (
+        SELECT DISTINCT expert_id
+        FROM expert_society_master
+        WHERE society_id = ${id}::bigint AND is_active = true
+      ) e`;
+
+    const row = rows[0];
+    if (!row || row.total === 0) return true;
+    return row.free > 0;
   }
 
   // ---------- helpers ----------

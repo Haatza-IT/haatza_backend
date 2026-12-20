@@ -60,6 +60,24 @@ const NON_BUFFER_STATUSES: string[] = [
   'booked',
 ];
 
+/**
+ * Statuses that use up SOCIETY capacity when the booking has NO expert yet (expert_id IS NULL).
+ * Same as BLOCKING_STATUSES plus 'booked' (paid, waiting for an expert to be assigned).
+ * Used ONLY by the unassigned-bookings query. The assigned-expert blocking query still uses
+ * BLOCKING_STATUSES, so experts are not blocked by 'booked' rows.
+ */
+const UNASSIGNED_DEMAND_STATUSES: string[] = [...BLOCKING_STATUSES, 'booked'];
+
+/**
+ * OPTIONAL (default OFF): also count fresh 'pending payment' holds (unpaid, expert_id NULL)
+ * created in the last PENDING_HOLD_MINUTES minutes as used capacity.
+ * OFF by default because abandoned/failed payments would block real customers for 15 minutes,
+ * and one customer could block many slots by tapping "pay" and walking away.
+ * Turn ON only after you decide that "never oversell" is more important than "never hide a free slot".
+ */
+const COUNT_PENDING_PAYMENT_HOLDS = false;
+const PENDING_HOLD_MINUTES = 15;
+
 const COMPLETED_OR_CONFIRMED_STATUSES: string[] = [
   'booked',
   'assigned',
@@ -74,6 +92,11 @@ const PENDING_PAYMENT_STATUSES: string[] = [
   BOOKING_STATUS.PENDING_PAYMENT,
   BOOKING_STATUS.PENDING,
 ];
+
+const DATE_NO_LONGER_AVAILABLE_MSG =
+  'Selected date is no longer available; showing the next available date';
+const DATE_NO_SLOTS_MSG =
+  'Selected date has no free slots; showing the next available date';
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -279,6 +302,10 @@ export class NestBookingService {
       selectedDate: null,
       selectedDuration: null,
       slots: [],
+      // New OPTIONAL fields (old clients can ignore them)
+      serverDateIst: today,
+      requestedDate: q.date ?? null,
+      dateAdjusted: false,
     };
 
     const socStart = hhmmToMin(society.shiftStart);
@@ -425,20 +452,14 @@ export class NestBookingService {
       selectedDuration = q.duration;
     }
 
-    if (q.date !== undefined) {
-      const lastDay = addDays(today, SEARCH_DAYS - 1);
-      if (q.date < today || q.date > lastDay) {
-        throw new BadRequestException({
-          success: false,
-          message: 'Selected date is outside the booking window',
-          errors: [],
-        });
-      }
-    }
+    // NOTE: a stale / out-of-window date no longer throws 400.
+    // The backend falls back to the first available date further below.
+    const lastDay = addDays(today, SEARCH_DAYS - 1);
+    const requestedInWindow = q.date !== undefined && q.date >= today && q.date <= lastDay;
 
     /* 3 & 4. experts, shifts, leaves, and blocking bookings ----------- */
     const fromDate = today;
-    const toDate = addDays(today, SEARCH_DAYS - 1);
+    const toDate = lastDay;
     const ctx = await this.loadAvailabilityContext(
       q.society_id,
       socStart,
@@ -447,6 +468,9 @@ export class NestBookingService {
       nowIst,
       fromDate,
       toDate,
+      undefined,
+      undefined,
+      q.user_id,
     );
 
     if (ctx.shifts.size === 0) {
@@ -485,16 +509,20 @@ export class NestBookingService {
     base.dates = dates;
     base.selectedDuration = selectedDuration;
 
+    // Duration exists but scheduled booking is switched off for it: show all slots as unavailable.
     if (
-      q.date !== undefined &&
       selectedDuration !== null &&
       selectedDurationOption &&
       !selectedDurationOption.acceptSchedule
     ) {
-      base.selectedDate = q.date;
-      base.slots = this.computeSlots(ctx, q.date, selectedDuration).map((s) => ({
+      const dur: number = selectedDuration;
+      const shownDate: string =
+        q.date !== undefined && requestedInWindow ? q.date : (dates[0]?.date ?? today);
+      base.selectedDate = shownDate;
+      base.dateAdjusted = q.date !== undefined && !requestedInWindow;
+      base.slots = this.computeSlots(ctx, shownDate, dur).map((s) => ({
         startTime: min24(s.start),
-        endTime: min24(s.start + selectedDuration),
+        endTime: min24(s.start + dur),
         label: min12(s.start),
         available: false,
       }));
@@ -507,20 +535,33 @@ export class NestBookingService {
     }
 
     /* 6. slots for chosen date + duration ----------------------------- */
-    if (q.date !== undefined && selectedDuration !== null) {
-      base.selectedDate = q.date;
-      if (!dates.some((d) => d.date === q.date)) {
-        return { ...base, message: 'Selected date is not available' };
+    if (selectedDuration !== null) {
+      const dur: number = selectedDuration;
+      let chosenDate: string = dates[0].date; // default: first available date
+      let adjustedMessage: string | null = null;
+
+      if (q.date !== undefined) {
+        const requested = q.date;
+        if (dates.some((d) => d.date === requested)) {
+          chosenDate = requested;
+        } else {
+          base.dateAdjusted = true;
+          adjustedMessage = requestedInWindow ? DATE_NO_SLOTS_MSG : DATE_NO_LONGER_AVAILABLE_MSG;
+        }
       }
-      const slots: NestSlotOption[] = this.computeSlots(ctx, q.date, selectedDuration).map((s) => ({
+
+      base.selectedDate = chosenDate;
+      const slots: NestSlotOption[] = this.computeSlots(ctx, chosenDate, dur).map((s) => ({
         startTime: min24(s.start),
-        endTime: min24(s.start + selectedDuration),
+        endTime: min24(s.start + dur),
         label: min12(s.start),
         available: s.available,
       }));
       base.slots = slots;
       if (!slots.some((s) => s.available)) {
         base.message = 'No slots available for the selected date';
+      } else if (adjustedMessage) {
+        base.message = adjustedMessage;
       }
     }
 
@@ -639,7 +680,7 @@ export class NestBookingService {
       });
     }
 
-    // Validate date window & future lead time
+    // Validate date window & future lead time (STRICT: a booking is never silently moved)
     const lastDay = addDays(today, SEARCH_DAYS - 1);
     if (dto.booking_date < today || dto.booking_date > lastDay) {
       throw new BadRequestException({
@@ -738,11 +779,20 @@ export class NestBookingService {
             `,
         )
         : Promise.resolve([]),
+      // Expert lookup uses expert_society_master only (no user_masters / expert_masters dependency).
+      // Only ACTIVE rows are read, so an expert with one inactive row and one active row is still found.
       dto.is_expert_booking
         ? this.prisma.$queryRaw<{ expertId: string; name: string; status: boolean; isNestExpert: boolean }[]>(Prisma.sql`
-            SELECT expert_id AS "expertId", name, status, "isNestExpert"
-            FROM user_masters
-            WHERE expert_id = ${chosenExpertId}
+            SELECT esm.expert_id                              AS "expertId",
+                   COALESCE(elt.expert_name, esm.expert_id)   AS name,
+                   esm.is_active                              AS status,
+                   true                                       AS "isNestExpert"
+            FROM expert_society_master esm
+            LEFT JOIN expert_live_tracking elt
+              ON elt.expert_id = esm.expert_id
+            WHERE esm.expert_id = ${chosenExpertId}
+              AND esm.society_id = ${dto.society_id}::bigint
+              AND esm.is_active = true
             LIMIT 1
           `)
         : Promise.resolve([]),
@@ -789,6 +839,9 @@ export class NestBookingService {
         nowIst,
         dto.booking_date,
         dto.booking_date,
+        undefined,
+        undefined,
+        authUserId,
       ),
     ]);
 
@@ -1144,6 +1197,7 @@ export class NestBookingService {
         dto.booking_date,
         undefined,
         tx,
+        authUserId,
       );
       if (dto.is_expert_booking) {
         const lockedExpertShifts = lockedCtx.shifts.get(chosenExpertId);
@@ -2135,6 +2189,7 @@ export class NestBookingService {
    * status = true, and status_label = 'reschedule' after validating working hours, active experts,
    * shifts, leaves, lunch breaks, assigned overlaps, unassigned capacity, and 5-min buffer.
    * Rolls back atomically on any validation error without altering payment_status.
+   * The date is validated STRICTLY (a reschedule is never silently moved to another date).
    */
   async rescheduleBooking(input: {
     bookingId: string;
@@ -2182,7 +2237,8 @@ export class NestBookingService {
     const nowIst = Date.now() + IST_OFFSET_MS;
     const today = new Date(nowIst).toISOString().slice(0, 10);
     const nowEpochMin = nowIst / 60000;
-    const lastDay = addDays(today, MAX_DATES - 1);
+    // Same booking window as availability / initiateBooking
+    const lastDay = addDays(today, SEARCH_DAYS - 1);
 
     if (dateTrim < today || dateTrim > lastDay) {
       throw new BadRequestException({
@@ -2371,6 +2427,7 @@ export class NestBookingService {
 
   /**
    * Selects and locks the best available expert for the requested slot inside the caller's transaction.
+   * Experts come from expert_society_master only (no user_masters / expert_masters dependency).
    * Priority:
    * 1. Pre-chosen expert if still free under lock,
    * 2. Online first (expert_live_tracking.online_status = true),
@@ -2397,7 +2454,7 @@ export class NestBookingService {
     if (bookingStartMin === null) return null;
     const bookingEndMin = bookingStartMin + args.durationMin;
 
-    // Fetch experts actively mapped to this society and verified as active NEST experts in user_masters
+    // Fetch experts actively mapped to this society (expert_society_master only)
     const mappedExperts = await tx.$queryRaw<
       {
         expertId: string;
@@ -2408,23 +2465,19 @@ export class NestBookingService {
         shiftEnd: string | null;
       }[]
     >(Prisma.sql`
-      SELECT esm.expert_id                           AS "expertId",
-             COALESCE(um.name, '')                   AS "expertName",
-             COALESCE(elt.expert_image, '')          AS "expertPhoto",
-             COALESCE(elt.online_status, false)      AS "onlineStatus",
-             to_char(esm.shift_start_time, 'HH24:MI') AS "shiftStart",
-             to_char(esm.shift_end_time,   'HH24:MI') AS "shiftEnd"
+      SELECT esm.expert_id                              AS "expertId",
+             COALESCE(elt.expert_name, esm.expert_id)   AS "expertName",
+             COALESCE(elt.expert_image, '')             AS "expertPhoto",
+             COALESCE(elt.online_status, false)         AS "onlineStatus",
+             to_char(esm.shift_start_time, 'HH24:MI')   AS "shiftStart",
+             to_char(esm.shift_end_time,   'HH24:MI')   AS "shiftEnd"
       FROM expert_society_master esm
-      INNER JOIN user_masters um
-        ON um.expert_id = esm.expert_id
       LEFT JOIN expert_live_tracking elt
         ON elt.expert_id = esm.expert_id
       WHERE esm.society_id = ${args.societyId}::bigint
         AND esm.is_active = true
-        AND um."isNestExpert" = true
-        AND um.status = true
-        AND um.expert_id IS NOT NULL
-        AND um.expert_id <> ''
+        AND esm.expert_id IS NOT NULL
+        AND esm.expert_id <> ''
     `);
 
     const eligibleMap = new Map<
@@ -2451,12 +2504,13 @@ export class NestBookingService {
 
     const candidateIds = [...eligibleMap.keys()].sort();
 
-    // Lock candidate experts in deterministic ascending expert_id order so concurrent payments cannot double-assign
+    // Lock candidate expert rows in deterministic ascending expert_id order so concurrent payments cannot double-assign
     await tx.$queryRaw(Prisma.sql`
-      SELECT "userId"
-      FROM user_masters
-      WHERE expert_id = ANY(${candidateIds}::text[])
-      ORDER BY expert_id ASC
+      SELECT id
+      FROM expert_society_master
+      WHERE society_id = ${args.societyId}::bigint
+        AND expert_id = ANY(${candidateIds}::text[])
+      ORDER BY expert_id ASC, id ASC
       FOR UPDATE
     `);
 
@@ -2579,6 +2633,11 @@ export class NestBookingService {
   /* ================================================================ */
   /* Shared availability loader & core slot engine                     */
   /* ================================================================ */
+  /**
+   * ownUserId (optional) is only used when COUNT_PENDING_PAYMENT_HOLDS is ON:
+   * the customer's OWN pending-payment hold is not counted against them,
+   * so retrying a payment does not block the same customer.
+   */
   private async loadAvailabilityContext(
     societyId: string,
     socStart: number,
@@ -2589,23 +2648,21 @@ export class NestBookingService {
     toDate: string,
     excludeBookingId?: string,
     tx?: Prisma.TransactionClient,
+    ownUserId?: string,
   ): Promise<Ctx> {
     const queryRaw = <T>(sql: Prisma.Sql): Promise<T> =>
       tx ? tx.$queryRaw<T>(sql) : this.prisma.$queryRaw<T>(sql);
 
+    // Experts come from expert_society_master only (no user_masters dependency)
     const expertRows = await queryRaw<ExpertShiftRow[]>(Prisma.sql`
-      SELECT esm.expert_id                           AS "expertId",
+      SELECT esm.expert_id                            AS "expertId",
              to_char(esm.shift_start_time, 'HH24:MI') AS "shiftStart",
              to_char(esm.shift_end_time,   'HH24:MI') AS "shiftEnd"
       FROM expert_society_master esm
-      INNER JOIN user_masters um
-        ON um.expert_id = esm.expert_id
       WHERE esm.society_id = ${societyId}::bigint
         AND esm.is_active = true
-        AND um."isNestExpert" = true
-        AND um.status = true
-        AND um.expert_id IS NOT NULL
-        AND um.expert_id <> ''
+        AND esm.expert_id IS NOT NULL
+        AND esm.expert_id <> ''
     `);
 
     const shifts = new Map<string, Range[]>();
@@ -2636,6 +2693,21 @@ export class NestBookingService {
       ? Prisma.sql`AND b.booking_id <> ${excludeBookingId}::uuid`
       : Prisma.empty;
 
+    // OPTIONAL fresh pending-payment holds (default OFF, see COUNT_PENDING_PAYMENT_HOLDS)
+    const ownHoldClause = ownUserId
+      ? Prisma.sql`AND b.user_id IS DISTINCT FROM ${ownUserId}`
+      : Prisma.empty;
+    const pendingHoldClause = COUNT_PENDING_PAYMENT_HOLDS
+      ? Prisma.sql`
+            OR (
+              b.completed_time IS NULL
+              AND b.status = false
+              AND lower(trim(COALESCE(b.status_label, ''))) = ANY(${PENDING_PAYMENT_STATUSES}::text[])
+              AND b.created_at >= NOW() - (${PENDING_HOLD_MINUTES}::int * interval '1 minute')
+              ${ownHoldClause}
+            )`
+      : Prisma.empty;
+
     const [leaveRows, lunchRows, bookingRows, unassignedRows] = await Promise.all([
       queryRaw<LeaveRow[]>(Prisma.sql`
         SELECT expert_id                          AS "expertId",
@@ -2659,6 +2731,7 @@ export class NestBookingService {
           AND ea.break_start_time IS NOT NULL
       `),
       // Assigned bookings across all societies block that specific expert (+ 5-min buffer).
+      // Uses BLOCKING_STATUSES only: 'booked' rows have no expert, so they never block a named expert here.
       queryRaw<BookingRow[]>(Prisma.sql`
         SELECT b.expert_id AS "expertId",
                floor(extract(epoch FROM (b.started_time AT TIME ZONE 'Asia/Kolkata')) / 60)::int AS "startMin",
@@ -2688,6 +2761,7 @@ export class NestBookingService {
           AND (b.started_time AT TIME ZONE 'Asia/Kolkata') <  ${toDate}::date + interval '2 days'
       `),
       // Unassigned active bookings (expert_id IS NULL) consume society-level expert capacity.
+      // Uses UNASSIGNED_DEMAND_STATUSES = blocking statuses + 'booked' (paid, waiting for an expert).
       queryRaw<{ startMin: number; endMin: number }[]>(Prisma.sql`
         SELECT floor(extract(epoch FROM (b.started_time AT TIME ZONE 'Asia/Kolkata')) / 60)::int AS "startMin",
                floor(extract(epoch FROM (
@@ -2704,12 +2778,13 @@ export class NestBookingService {
           AND (
             (
               b.completed_time IS NULL
-              AND lower(trim(COALESCE(b.status_label, ''))) = ANY(${BLOCKING_STATUSES}::text[])
+              AND lower(trim(COALESCE(b.status_label, ''))) = ANY(${UNASSIGNED_DEMAND_STATUSES}::text[])
             )
             OR (
               b.completed_time IS NOT NULL
               AND lower(trim(COALESCE(b.status_label, ''))) <> ALL(${NON_BUFFER_STATUSES}::text[])
             )
+            ${pendingHoldClause}
           )
           AND (b.started_time AT TIME ZONE 'Asia/Kolkata') >= ${fromDate}::date - interval '1 day'
           AND (b.started_time AT TIME ZONE 'Asia/Kolkata') <  ${toDate}::date + interval '2 days'

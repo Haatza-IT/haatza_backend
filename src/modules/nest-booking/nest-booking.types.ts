@@ -120,6 +120,12 @@ export interface NestAvailabilityData {
   selectedDuration: number | null;
   slots: NestSlotOption[];
   message?: string;
+  /** NEW (optional): today's date in IST (YYYY-MM-DD) as the server sees it */
+  serverDateIst?: string;
+  /** NEW (optional): the date the client sent, or null when none was sent */
+  requestedDate?: string | null;
+  /** NEW (optional): true when the server replaced the requested date with the next available date */
+  dateAdjusted?: boolean;
 }
 
 export interface InitiateBookingData extends NestBookingDetails {
