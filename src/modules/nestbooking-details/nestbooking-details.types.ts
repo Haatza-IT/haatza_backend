@@ -71,7 +71,7 @@ export interface NestBookingDetails {
     // I. OTP and Extended Details
     /** nest_bookings.otp, "" when not set */
     otp: string;
-    /** nest_duration.extended_details for this booking's locality + duration, [] when none */
+    /** nest_duration "extend*" columns for this booking's locality + duration as a JSON object, {} when none */
     extended_details: unknown;
 }
 

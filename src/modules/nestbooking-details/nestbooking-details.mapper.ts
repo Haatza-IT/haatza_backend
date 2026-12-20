@@ -16,13 +16,30 @@ const asNumber = (value: unknown): number => {
 const asBoolean = (value: unknown): boolean => value === true;
 
 /**
+ * extended_details is a JSON object of the nest_duration "extend*" columns.
+ * When the only matching column is literally called extended_details, its value is returned directly.
+ * Never null: falls back to an empty object.
+ */
+const asExtendedDetails = (value: unknown): unknown => {
+    if (value === null || value === undefined) return {};
+    if (typeof value === 'object' && !Array.isArray(value)) {
+        const obj = value as Record<string, unknown>;
+        const keys = Object.keys(obj);
+        if (keys.length === 1 && keys[0] === 'extended_details') {
+            return obj.extended_details ?? {};
+        }
+    }
+    return value;
+};
+
+/**
  * Fetches a single booking row from public.nest_bookings by booking_id (table_id).
  * Uses unique-key LEFT JOINs on public.user_masters (expert_id) and
  * public.society_master (society_id) so at most one row is ever returned.
  * The same user_masters join supplies the expert's average_rating and total_jobs.
- * A LEFT JOIN LATERAL with LIMIT 1 on public.nest_duration (area_name = booking locality,
- * duration = booking duration in minutes) adds the extended details without ever
- * producing more than one row.
+ * A LEFT JOIN LATERAL on public.nest_duration (area_name = booking locality,
+ * duration = booking duration in minutes) adds the extended details as a single JSON value,
+ * so it never produces more than one row.
  */
 export async function fetchNestBookingDetailsRow(
     prisma: PrismaService,
@@ -110,14 +127,21 @@ export async function fetchNestBookingDetailsRow(
         FROM public.nest_bookings nb
         LEFT JOIN public.user_masters em ON em.expert_id = nb.expert_id
         LEFT JOIN public.society_master sm ON sm.society_id = nb.society_id
-        -- nest_duration row for this booking: area_name = booking locality, duration = booking duration (minutes).
-        -- to_jsonb(d) -> 'extended_details' reads the column by name, so change that key if your column is named differently.
+        -- nest_duration row for this booking: area_name = booking locality (falls back to the society locality
+        -- when the booking has none), duration = booking duration in minutes. (duration, area_name) is the
+        -- primary key, so at most one row matches.
+        -- Every column of that row whose name contains "extend" (extended_price, extended_duration, ...)
+        -- is returned as one JSON object, so no column name has to be guessed. {} when nothing matches.
         LEFT JOIN LATERAL (
-            SELECT to_jsonb(d) -> 'extended_details' AS extended_details
+            SELECT COALESCE(
+                       jsonb_object_agg(kv.key, kv.value) FILTER (WHERE kv.key ILIKE '%extend%'),
+                       '{}'::jsonb
+                   ) AS extended_details
             FROM public.nest_duration d
-            WHERE lower(trim(d.area_name)) = lower(trim(nb.locality))
+            CROSS JOIN LATERAL jsonb_each(to_jsonb(d)) AS kv
+            WHERE lower(trim(d.area_name)) =
+                      lower(trim(COALESCE(NULLIF(trim(nb.locality), ''), sm.locality)))
               AND d.duration = (EXTRACT(EPOCH FROM nb.duration) / 60)::int
-            LIMIT 1
         ) nd ON true
         WHERE nb.booking_id = ${bookingId}::uuid
         LIMIT 1
@@ -129,7 +153,7 @@ export async function fetchNestBookingDetailsRow(
 /**
  * Maps a raw booking details row to the canonical 53-field response object
  * with strict type-aware defaults (no null or undefined values anywhere).
- * extended_details falls back to an empty array when nest_duration has no matching row or no value.
+ * extended_details falls back to an empty object when nest_duration has no matching row or no extend* columns.
  */
 export function mapNestBookingDetails(
     row: NestBookingDetailsRow,
@@ -195,6 +219,6 @@ export function mapNestBookingDetails(
         igst: asNumber(row.igst),
 
         otp: asString(row.otp),
-        extended_details: row.extended_details ?? [],
+        extended_details: asExtendedDetails(row.extended_details),
     };
 }
