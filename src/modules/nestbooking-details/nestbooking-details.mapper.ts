@@ -19,6 +19,7 @@ const asBoolean = (value: unknown): boolean => value === true;
  * Fetches a single booking row from public.nest_bookings by booking_id (table_id).
  * Uses unique-key LEFT JOINs on public.user_masters (expert_id) and
  * public.society_master (society_id) so at most one row is ever returned.
+ * The same user_masters join supplies the expert's average_rating and total_jobs.
  * A LEFT JOIN LATERAL with LIMIT 1 on public.nest_duration (area_name = booking locality,
  * duration = booking duration in minutes) adds the extended details without ever
  * producing more than one row.
@@ -59,12 +60,14 @@ export async function fetchNestBookingDetailsRow(
             COALESCE(nb."flat_no/floor_no", '')                       AS flat_no_floor_no,
             COALESCE(nb."building/tower_name", '')                    AS building_tower_name,
 
-            -- C. Expert Information (user_masters via unique expert_id FK; no photo col on user_masters)
+            -- C. Expert Information (user_masters via expert_id: name, average_rating, total_jobs; no photo col on user_masters)
             COALESCE(nb.expert_id, '')                                AS expert_id,
             COALESCE(NULLIF(nb.expert_name, ''), em.name, '')         AS expert_name,
             COALESCE(nb.expert_photo, '')                             AS expert_photo,
             COALESCE(nb.rating, 0)::float8                            AS rating,
             COALESCE(nb.review, '')                                   AS review,
+            COALESCE(em.average_rating, 0)::float8                    AS average_rating,
+            COALESCE(em.total_jobs, 0)::int                           AS total_jobs,
 
             -- D. Society Information (society_master via PK society_id FK)
             COALESCE(nb.society_id, 0)::float8                        AS society_id,
@@ -124,7 +127,7 @@ export async function fetchNestBookingDetailsRow(
 }
 
 /**
- * Maps a raw booking details row to the canonical 51-field response object
+ * Maps a raw booking details row to the canonical 53-field response object
  * with strict type-aware defaults (no null or undefined values anywhere).
  * extended_details falls back to an empty array when nest_duration has no matching row or no value.
  */
@@ -158,6 +161,8 @@ export function mapNestBookingDetails(
         expert_photo: asString(row.expert_photo),
         rating: asNumber(row.rating),
         review: asString(row.review),
+        average_rating: asNumber(row.average_rating),
+        total_jobs: asNumber(row.total_jobs),
 
         society_id: asNumber(row.society_id),
         society_name: asString(row.society_name),

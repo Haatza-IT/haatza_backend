@@ -28,6 +28,10 @@ export interface NestBookingDetails {
     expert_photo: string;
     rating: number;
     review: string;
+    /** user_masters.average_rating of the assigned expert, 0 when no expert */
+    average_rating: number;
+    /** user_masters.total_jobs of the assigned expert, 0 when no expert */
+    total_jobs: number;
 
     // D. Society Information
     society_id: number;
@@ -99,6 +103,8 @@ export interface NestBookingDetailsRow {
     expert_photo: string;
     rating: number;
     review: string;
+    average_rating: number;
+    total_jobs: number;
 
     society_id: number;
     society_name: string;

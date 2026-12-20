@@ -153,8 +153,11 @@
     seller_campaigns                                seller_campaigns[]
     tickets_tickets_requester_user_idTouser_masters tickets[]            @relation("tickets_requester_user_idTouser_masters")
     tickets_tickets_seller_idTouser_masters         tickets[]            @relation("tickets_seller_idTouser_masters")
-
     @@map("user_masters")
+     deliveryPartnerFcmToken String? @map("delivery_partner_fcm_token")
+    expertId                String? @map("expert_id") @db.VarChar(10)
+  averageRating           Decimal @default(0) @map("average_rating") @db.Decimal(3, 2)
+  totalJobs               Int     @default(0) @map("total_jobs")
   }
 
   model PasswordResetToken {
