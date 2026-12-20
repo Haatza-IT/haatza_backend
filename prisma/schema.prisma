@@ -156,6 +156,7 @@
     @@map("user_masters")
      deliveryPartnerFcmToken String? @map("delivery_partner_fcm_token")
     expertId                String? @map("expert_id") @db.VarChar(10)
+    expertPhoto             String?  @map("expert_photo")
   averageRating           Decimal @default(0) @map("average_rating") @db.Decimal(3, 2)
   totalJobs               Int     @default(0) @map("total_jobs")
   }

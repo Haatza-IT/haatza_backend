@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 
 @Injectable()
@@ -6,9 +6,18 @@ export class ExpertReviewService {
     constructor(private readonly prisma: PrismaService) { }
 
     async getExpertReview(expertId: string) {
+        const trimmedExpertId = typeof expertId === 'string' ? expertId.trim() : '';
+        if (!trimmedExpertId) {
+            throw new BadRequestException({
+                success: false,
+                message: 'expertId is required',
+                errors: [],
+            });
+        }
+
         // Step 1: average rating + total jobs from user_masters
         const expert = await this.prisma.userMaster.findFirst({
-            where: { expertId },
+            where: { expertId: trimmedExpertId },
             select: { averageRating: true, totalJobs: true },
         });
 
@@ -19,7 +28,7 @@ export class ExpertReviewService {
         // Step 2: rated bookings from nest_bookings
         const bookings = await this.prisma.nest_bookings.findMany({
             where: {
-                expert_id: expertId,
+                expert_id: trimmedExpertId,
                 rating: { not: null },
             },
             select: {

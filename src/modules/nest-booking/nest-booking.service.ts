@@ -783,15 +783,16 @@ export class NestBookingService {
             `,
         )
         : Promise.resolve([]),
-      // Expert lookup: expert_society_master + user_masters (expert name only).
+      // Expert lookup: expert_society_master + user_masters (expert name AND photo).
       // user_masters.expert_id links an expert user to expert_society_master.expert_id.
       // Only ACTIVE rows are read, so an expert with one inactive row and one active row is still found.
       dto.is_expert_booking
-        ? this.prisma.$queryRaw<{ expertId: string; name: string; status: boolean; isNestExpert: boolean }[]>(Prisma.sql`
-            SELECT esm.expert_id                              AS "expertId",
-                   COALESCE(NULLIF(trim(um.name), ''), '')    AS name,
-                   esm.is_active                              AS status,
-                   true                                       AS "isNestExpert"
+        ? this.prisma.$queryRaw<{ expertId: string; name: string; photo: string; status: boolean; isNestExpert: boolean }[]>(Prisma.sql`
+            SELECT esm.expert_id                                   AS "expertId",
+                   COALESCE(NULLIF(trim(um.name), ''), '')         AS name,
+                   COALESCE(NULLIF(trim(um.expert_photo), ''), '') AS photo,
+                   esm.is_active                                   AS status,
+                   true                                            AS "isNestExpert"
             FROM expert_society_master esm
             LEFT JOIN user_masters um
               ON um.expert_id = esm.expert_id
@@ -892,6 +893,7 @@ export class NestBookingService {
     // Here we only validate the explicitly requested expert exists and is active, if provided.
     let dbExpertId: string | null = null;
     let resolvedExpertName: string | null = null;
+    let resolvedExpertPhoto: string | null = null;
 
     if (dto.is_expert_booking) {
       const expert = expertRows[0];
@@ -903,8 +905,9 @@ export class NestBookingService {
         });
       }
       dbExpertId = expert.expertId;
-      // Name always comes from the database (user_masters), never from the client.
+      // Name and photo always come from the database (user_masters), never from the client.
       resolvedExpertName = expert.name || null;
+      resolvedExpertPhoto = expert.photo || null;
     }
 
     // 3. Backend price, fee, GST, coupon & wallet verification (integer paise math)
@@ -1262,7 +1265,7 @@ export class NestBookingService {
           ${society.name},
           false,
           ${expectedMrp}::numeric,
-          ${dto.is_expert_booking ? (dto.expert_photo ?? null) : null},
+          ${resolvedExpertPhoto},
           ${couponCode || null},
           ${dto.is_pass_booking ? dto.pass_id! : null},
           ${dto.is_pass_booking},
@@ -2552,7 +2555,7 @@ export class NestBookingService {
 
   /**
    * Selects and locks the best available expert for the requested slot inside the caller's transaction.
-   * Experts come from expert_society_master; the expert NAME comes from user_masters
+   * Experts come from expert_society_master; the expert NAME and PHOTO come from user_masters
    * (user_masters.expert_id = expert_society_master.expert_id). No expert_live_tracking / expert_masters.
    * Priority:
    * 1. Pre-chosen expert if still free under lock,
@@ -2580,7 +2583,7 @@ export class NestBookingService {
     if (bookingStartMin === null) return null;
     const bookingEndMin = bookingStartMin + args.durationMin;
 
-    // Fetch experts actively mapped to this society (expert_society_master + user_masters for the name)
+    // Fetch experts actively mapped to this society (expert_society_master + user_masters for name and photo)
     const mappedExperts = await tx.$queryRaw<
       {
         expertId: string;
@@ -2591,12 +2594,12 @@ export class NestBookingService {
         shiftEnd: string | null;
       }[]
     >(Prisma.sql`
-      SELECT esm.expert_id                              AS "expertId",
-             COALESCE(NULLIF(trim(um.name), ''), '')    AS "expertName",
-             ''::text                                   AS "expertPhoto",
-             false                                      AS "onlineStatus",
-             to_char(esm.shift_start_time, 'HH24:MI')   AS "shiftStart",
-             to_char(esm.shift_end_time,   'HH24:MI')   AS "shiftEnd"
+      SELECT esm.expert_id                                   AS "expertId",
+             COALESCE(NULLIF(trim(um.name), ''), '')         AS "expertName",
+             COALESCE(NULLIF(trim(um.expert_photo), ''), '') AS "expertPhoto",
+             false                                           AS "onlineStatus",
+             to_char(esm.shift_start_time, 'HH24:MI')        AS "shiftStart",
+             to_char(esm.shift_end_time,   'HH24:MI')        AS "shiftEnd"
       FROM expert_society_master esm
       LEFT JOIN user_masters um
         ON um.expert_id = esm.expert_id
