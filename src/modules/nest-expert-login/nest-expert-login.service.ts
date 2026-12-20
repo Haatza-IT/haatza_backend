@@ -135,6 +135,16 @@ export class NestExpertLoginService {
       this.throwInvalidCredentials();
     }
 
+    let currentFcmToken = user.expert_fcm_token ?? '';
+    if (dto.fcm_token) {
+      await this.prisma.$executeRaw(Prisma.sql`
+        UPDATE public.user_masters
+        SET expert_fcm_token = ${dto.fcm_token}
+        WHERE "userId" = ${user.userId}
+      `);
+      currentFcmToken = dto.fcm_token;
+    }
+
     return {
       success: true,
       message: NEST_EXPERT_LOGIN_MESSAGES.LOGIN_SUCCESS,
@@ -143,7 +153,7 @@ export class NestExpertLoginService {
         name: user.name ?? '',
         email: user.email ?? '',
         phone_number: user.phoneNumber ?? '',
-        expert_fcm_token: user.expert_fcm_token ?? '',
+        expert_fcm_token: currentFcmToken,
         expert_id: user.expert_id ?? '',
         is_nest_expert: Boolean(user.isNestExpert),
       },

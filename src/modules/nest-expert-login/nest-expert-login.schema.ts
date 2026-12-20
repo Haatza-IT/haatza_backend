@@ -19,6 +19,17 @@ export const expertLoginEmailSchema = z.object({
     .refine((val) => val.trim().length > 0, {
       message: 'Password must not be empty',
     }),
+  fcm_token: z.preprocess(
+    (value) => {
+      if (value === null || value === undefined) return undefined;
+      if (typeof value === 'string') {
+        const trimmed = value.trim();
+        return trimmed.length > 0 ? trimmed : undefined;
+      }
+      return value;
+    },
+    z.string({ error: 'fcm_token must be a string' }).max(4096, 'fcm_token is too long').optional(),
+  ),
 });
 
 export type ExpertLoginEmailDto = z.infer<typeof expertLoginEmailSchema>;
