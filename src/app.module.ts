@@ -28,6 +28,12 @@ import { BookingsModule } from './modules/bookings/bookings.module';
 import { NestBookingDetailsModule } from './modules/nestbooking-details/nestbooking-details.module';
 import { NestPassBookingModule } from './modules/nest-pass-booking/nest-pass-booking.module';
 import { RegisterHaatzaSellerModule } from './modules/haatzasellerauth/registerhaatzaseller/registerhaatzaseller.module';
+import { CheckHaatzaSellerModule } from './modules/haatzasellerauth/checkhaatzaseller/checkhaatzaseller.module';
+
+
+
+
+
 
 @Module({
   imports: [
@@ -67,6 +73,7 @@ import { RegisterHaatzaSellerModule } from './modules/haatzasellerauth/registerh
     NestBookingDetailsModule,
     NestPassBookingModule,
     RegisterHaatzaSellerModule,
+    CheckHaatzaSellerModule,
   ],
   providers: [
     {
