@@ -213,6 +213,13 @@ export class NestExpertLoginService {
    */
   async expertVerifyOtp(dto: ExpertVerifyOtpDto): Promise<ExpertVerifyOtpResponse> {
     const purpose = dto.purpose || 'login';
+    if (purpose.trim().toLowerCase().startsWith('booking:')) {
+      throw new BadRequestException({
+        success: false,
+        message: 'Invalid OTP purpose for authentication',
+        errors: [],
+      });
+    }
 
     // Fetch latest OTP record and user_masters record in parallel to save a DB round-trip
     const [otpRecord, userRows] = await Promise.all([
@@ -220,6 +227,7 @@ export class NestExpertLoginService {
         where: {
           phoneNumber: dto.phone_number,
           purpose,
+          NOT: { purpose: { startsWith: 'booking:' } },
         },
         orderBy: { createdAt: 'desc' },
       }),

@@ -248,6 +248,9 @@ const parsePassMinutes = (raw: string | null): number | null => {
   return /h/i.test(raw) ? Math.round(n * 60) : Math.round(n);
 };
 
+/** Generates a cryptographically strong 4-digit numeric OTP in range [1000, 9999]. */
+export const generateFourDigitOtp = (): string => crypto.randomInt(1000, 10000).toString();
+
 @Injectable()
 export class NestBookingService {
   private readonly logger = new Logger(NestBookingService.name);
@@ -572,8 +575,10 @@ export class NestBookingService {
   /* Public: POST /initiatebooking                                     */
   /* ================================================================ */
   async initiateBooking(authUserId: string, dto: InitiateBookingDto): Promise<InitiateBookingData> {
-    // 1. Fail early if Razorpay credentials are missing (before any DB write)
-    this.razorpayService.assertConfigured();
+    // 1. Fail early if Razorpay credentials are missing for paid (non-pass) bookings
+    if (!dto.is_pass_booking) {
+      this.razorpayService.assertConfigured();
+    }
 
     if (dto.is_wallet_used || dto.wallet_usage > 0) {
       throw new BadRequestException({
@@ -733,7 +738,6 @@ export class NestBookingService {
       expertRows,
       couponRows,
       walletRows,
-      availabilityCtx,
     ] = await Promise.all([
       this.prisma.$queryRaw<{ total: number }[]>(Prisma.sql`
         SELECT count(*)::int AS total
@@ -779,17 +783,18 @@ export class NestBookingService {
             `,
         )
         : Promise.resolve([]),
-      // Expert lookup uses expert_society_master only (no user_masters / expert_masters dependency).
+      // Expert lookup: expert_society_master + user_masters (expert name only).
+      // user_masters.expert_id links an expert user to expert_society_master.expert_id.
       // Only ACTIVE rows are read, so an expert with one inactive row and one active row is still found.
       dto.is_expert_booking
         ? this.prisma.$queryRaw<{ expertId: string; name: string; status: boolean; isNestExpert: boolean }[]>(Prisma.sql`
             SELECT esm.expert_id                              AS "expertId",
-                   COALESCE(elt.expert_name, esm.expert_id)   AS name,
+                   COALESCE(NULLIF(trim(um.name), ''), '')    AS name,
                    esm.is_active                              AS status,
                    true                                       AS "isNestExpert"
             FROM expert_society_master esm
-            LEFT JOIN expert_live_tracking elt
-              ON elt.expert_id = esm.expert_id
+            LEFT JOIN user_masters um
+              ON um.expert_id = esm.expert_id
             WHERE esm.expert_id = ${chosenExpertId}
               AND esm.society_id = ${dto.society_id}::bigint
               AND esm.is_active = true
@@ -831,18 +836,6 @@ export class NestBookingService {
             LIMIT 1
           `)
         : Promise.resolve([]),
-      this.loadAvailabilityContext(
-        String(dto.society_id),
-        socStart,
-        socEnd,
-        today,
-        nowIst,
-        dto.booking_date,
-        dto.booking_date,
-        undefined,
-        undefined,
-        authUserId,
-      ),
     ]);
 
     const durationRow = durationRows[0];
@@ -895,16 +888,8 @@ export class NestBookingService {
       }
     }
 
-    // Validate slot/expert availability using getAvailability engine
-    if (availabilityCtx.shifts.size === 0) {
-      throw new BadRequestException({
-        success: false,
-        message: 'No experts available for this society',
-        errors: [],
-      });
-    }
-
-    const bookingDayBase = dayBaseMin(dto.booking_date);
+    // Expert availability is checked AFTER booking creation (pass) or payment verification (normal).
+    // Here we only validate the explicitly requested expert exists and is active, if provided.
     let dbExpertId: string | null = null;
     let resolvedExpertName: string | null = null;
 
@@ -917,39 +902,9 @@ export class NestBookingService {
           errors: [],
         });
       }
-      const expertShifts = availabilityCtx.shifts.get(chosenExpertId);
-      if (
-        !expertShifts ||
-        !this.isExpertFree(
-          availabilityCtx,
-          chosenExpertId,
-          expertShifts,
-          dto.booking_date,
-          bookingDayBase,
-          startMin,
-          dto.duration,
-        ) ||
-        !this.hasSlotCapacity(availabilityCtx, dto.booking_date, bookingDayBase, startMin, dto.duration)
-      ) {
-        throw new BadRequestException({
-          success: false,
-          message: 'Selected expert is not available for the chosen date and time',
-          errors: [],
-        });
-      }
       dbExpertId = expert.expertId;
-      resolvedExpertName = dto.expert_name ?? expert.name ?? null;
-    } else {
-      if (!this.hasSlotCapacity(availabilityCtx, dto.booking_date, bookingDayBase, startMin, dto.duration)) {
-        throw new BadRequestException({
-          success: false,
-          message: 'No expert is available for the selected date and time',
-          errors: [],
-        });
-      }
-      // Option A: save NULL when no expert is chosen, never auto-pick an expert
-      dbExpertId = null;
-      resolvedExpertName = null;
+      // Name always comes from the database (user_masters), never from the client.
+      resolvedExpertName = expert.name || null;
     }
 
     // 3. Backend price, fee, GST, coupon & wallet verification (integer paise math)
@@ -964,8 +919,8 @@ export class NestBookingService {
 
     const expectedMrp = round2(durationRow.price);
     const expectedSellingPrice = dto.is_pass_booking ? 0 : round2(rawTierPrice);
-    const expectedMobilityFee = round2(durationRow.expertMobilityFee ?? 0);
-    const expectedPlatformFee = round2(durationRow.platformFee ?? 0);
+    const expectedMobilityFee = dto.is_pass_booking ? 0 : round2(durationRow.expertMobilityFee ?? 0);
+    const expectedPlatformFee = dto.is_pass_booking ? 0 : round2(durationRow.platformFee ?? 0);
     const halfTaxRate = (Number(durationRow.govtTax ?? 5) / 2) / 100;
     const expectedCgst = round2(expectedSellingPrice * halfTaxRate);
     const expectedSgst = round2(expectedSellingPrice * halfTaxRate);
@@ -1140,37 +1095,74 @@ export class NestBookingService {
         Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${societyDateLockKey}, 0))`,
       );
 
-      const existingRows = await tx.$queryRaw<{
-        bookingId: string;
-        societyId: string;
-        passId: string;
-        nestPassBookingId: string;
-        expertId: string;
-        expertName: string;
-        expertPhoto: string;
-        totalAmount: number;
-        razorpayOrderId: string | null;
-      }[]>(Prisma.sql`
-        SELECT booking_id::text                   AS "bookingId",
-               society_id::text                   AS "societyId",
-               COALESCE(pass_id, '')              AS "passId",
-               COALESCE(nest_pass_booking_id, '') AS "nestPassBookingId",
-               COALESCE(expert_id, '')            AS "expertId",
-               COALESCE(expert_name, '')          AS "expertName",
-               COALESCE(expert_photo, '')         AS "expertPhoto",
-               total_amount::float8               AS "totalAmount",
-               razorpay_order_id                  AS "razorpayOrderId"
-        FROM nest_bookings
-        WHERE user_id = ${authUserId}
-          AND society_id = ${dto.society_id}::bigint
-          AND booking_date = ${dto.booking_date}::date
-          AND booking_time = ${normalizedTime}::time
-          AND status = false
-          AND lower(COALESCE(status_label, '')) = ANY(${PENDING_PAYMENT_STATUSES}::text[])
-          AND created_at >= NOW() - interval '15 minutes'
-        ORDER BY created_at DESC
-        LIMIT 1
-      `);
+      // Pass bookings: NO time window. The same user + society + date + time + pass booking
+      // always returns the existing non-cancelled booking, so a retry never deducts a second visit.
+      const existingRows = dto.is_pass_booking
+        ? await tx.$queryRaw<{
+          bookingId: string;
+          societyId: string;
+          passId: string;
+          nestPassBookingId: string;
+          expertId: string;
+          expertName: string;
+          expertPhoto: string;
+          totalAmount: number;
+          razorpayOrderId: string | null;
+        }[]>(Prisma.sql`
+            SELECT booking_id::text                   AS "bookingId",
+                   society_id::text                   AS "societyId",
+                   COALESCE(pass_id, '')              AS "passId",
+                   COALESCE(nest_pass_booking_id, '') AS "nestPassBookingId",
+                   COALESCE(expert_id, '')            AS "expertId",
+                   COALESCE(expert_name, '')          AS "expertName",
+                   COALESCE(expert_photo, '')         AS "expertPhoto",
+                   total_amount::float8               AS "totalAmount",
+                   razorpay_order_id                  AS "razorpayOrderId"
+            FROM nest_bookings
+            WHERE user_id = ${authUserId}
+              AND society_id = ${dto.society_id}::bigint
+              AND booking_date = ${dto.booking_date}::date
+              AND booking_time = ${normalizedTime}::time
+              AND is_pass_booking = true
+              AND nest_pass_booking_id = ${dto.nest_pass_booking_id!}
+              AND (
+                (status = false AND lower(COALESCE(status_label, '')) = ANY(${PENDING_PAYMENT_STATUSES}::text[]))
+                OR (status = true AND lower(COALESCE(status_label, '')) IN ('booked', 'assigned'))
+              )
+            ORDER BY created_at DESC
+            LIMIT 1
+          `)
+        : await tx.$queryRaw<{
+          bookingId: string;
+          societyId: string;
+          passId: string;
+          nestPassBookingId: string;
+          expertId: string;
+          expertName: string;
+          expertPhoto: string;
+          totalAmount: number;
+          razorpayOrderId: string | null;
+        }[]>(Prisma.sql`
+            SELECT booking_id::text                   AS "bookingId",
+                   society_id::text                   AS "societyId",
+                   COALESCE(pass_id, '')              AS "passId",
+                   COALESCE(nest_pass_booking_id, '') AS "nestPassBookingId",
+                   COALESCE(expert_id, '')            AS "expertId",
+                   COALESCE(expert_name, '')          AS "expertName",
+                   COALESCE(expert_photo, '')         AS "expertPhoto",
+                   total_amount::float8               AS "totalAmount",
+                   razorpay_order_id                  AS "razorpayOrderId"
+            FROM nest_bookings
+            WHERE user_id = ${authUserId}
+              AND society_id = ${dto.society_id}::bigint
+              AND booking_date = ${dto.booking_date}::date
+              AND booking_time = ${normalizedTime}::time
+              AND status = false
+              AND lower(COALESCE(status_label, '')) = ANY(${PENDING_PAYMENT_STATUSES}::text[])
+              AND created_at >= NOW() - interval '15 minutes'
+            ORDER BY created_at DESC
+            LIMIT 1
+          `);
 
       if (existingRows.length > 0) {
         const existing = existingRows[0];
@@ -1181,51 +1173,10 @@ export class NestBookingService {
           expertId: existing.expertId,
           expertName: existing.expertName,
           expertPhoto: existing.expertPhoto,
-          existingOrderId: existing.razorpayOrderId,
-          amountPaise: toPaise(existing.totalAmount),
+          existingOrderId: dto.is_pass_booking ? null : existing.razorpayOrderId,
+          amountPaise: dto.is_pass_booking ? 0 : toPaise(existing.totalAmount),
+          isNew: false,
         };
-      }
-
-      // Re-verify live slot & capacity inside the society+date lock before inserting
-      const lockedCtx = await this.loadAvailabilityContext(
-        String(dto.society_id),
-        socStart,
-        socEnd,
-        today,
-        nowIst,
-        dto.booking_date,
-        dto.booking_date,
-        undefined,
-        tx,
-        authUserId,
-      );
-      if (dto.is_expert_booking) {
-        const lockedExpertShifts = lockedCtx.shifts.get(chosenExpertId);
-        if (
-          !lockedExpertShifts ||
-          !this.isExpertFree(
-            lockedCtx,
-            chosenExpertId,
-            lockedExpertShifts,
-            dto.booking_date,
-            bookingDayBase,
-            startMin,
-            dto.duration,
-          ) ||
-          !this.hasSlotCapacity(lockedCtx, dto.booking_date, bookingDayBase, startMin, dto.duration)
-        ) {
-          throw new BadRequestException({
-            success: false,
-            message: 'Selected expert is not available for the chosen date and time',
-            errors: [],
-          });
-        }
-      } else if (!this.hasSlotCapacity(lockedCtx, dto.booking_date, bookingDayBase, startMin, dto.duration)) {
-        throw new BadRequestException({
-          success: false,
-          message: 'No expert is available for the selected date and time',
-          errors: [],
-        });
       }
 
       const initialStatus = resolveBookingStatusState(BOOKING_STATUS.PENDING_PAYMENT);
@@ -1337,6 +1288,103 @@ export class NestBookingService {
                   COALESCE(expert_photo, '')         AS "expertPhoto"
       `);
 
+      // For pass bookings: no Razorpay verification step.
+      // Lock pass, assign expert (or leave unassigned as 'booked'), deduct 1 visit atomically,
+      // and update booking status inside the SAME transaction so any failure rolls back cleanly.
+      if (dto.is_pass_booking) {
+        const lockedPassRows = await tx.$queryRaw<{
+          booking_id: string;
+          remaining_visits: number | null;
+          status: boolean;
+          expired_on: Date | null;
+        }[]>(Prisma.sql`
+          SELECT booking_id, remaining_visits, status, expired_on
+          FROM nestpass_booking
+          WHERE booking_id = ${dto.nest_pass_booking_id!}
+            AND pass_id = ${dto.pass_id!}
+            AND user_id = ${authUserId}
+          FOR UPDATE
+          LIMIT 1
+        `);
+        const lockedPass = lockedPassRows[0];
+        if (
+          !lockedPass ||
+          !lockedPass.status ||
+          (lockedPass.expired_on && lockedPass.expired_on.getTime() <= Date.now()) ||
+          (lockedPass.remaining_visits !== null && lockedPass.remaining_visits <= 0)
+        ) {
+          throw new BadRequestException({
+            success: false,
+            message: 'Active pass not found or has no remaining visits',
+            errors: [],
+          });
+        }
+
+        const assigned = await this.assignExpertAtomicallyTx(tx, {
+          bookingId: inserted[0].bookingId,
+          societyId: String(dto.society_id),
+          preferredExpertId: inserted[0].expertId,
+          bookingDate: dto.booking_date,
+          bookingTime: normalizedTime,
+          startedTime: new Date(startedTimeIso),
+          durationMin: dto.duration,
+        });
+
+        const deductedRows = await tx.$queryRaw<{ booking_id: string }[]>(Prisma.sql`
+          UPDATE nestpass_booking
+          SET remaining_visits = CASE
+                WHEN remaining_visits IS NULL THEN NULL
+                ELSE GREATEST(0, remaining_visits - 1)
+              END,
+              completed_visits = completed_visits + 1,
+              updated_by = ${authUserId},
+              updated_at = NOW()
+          WHERE booking_id = ${lockedPass.booking_id}
+            AND (remaining_visits IS NULL OR remaining_visits > 0)
+          RETURNING booking_id
+        `);
+        if (deductedRows.length === 0) {
+          throw new BadRequestException({
+            success: false,
+            message: 'Active pass has no remaining visits',
+            errors: [],
+          });
+        }
+
+        const finalStatusLabel = assigned ? BOOKING_STATUS.ASSIGNED : BOOKING_STATUS.BOOKED;
+        const resolvedFinal = resolveBookingStatusState(finalStatusLabel);
+        const finalExpertId = assigned ? assigned.expertId : '';
+        const finalExpertName = assigned ? assigned.expertName : '';
+        const finalExpertPhoto = assigned ? assigned.expertPhoto : '';
+
+        await tx.$executeRaw(Prisma.sql`
+          UPDATE nest_bookings
+          SET status = ${resolvedFinal.status},
+              status_label = ${resolvedFinal.statusLabel},
+              confirmed_at = COALESCE(confirmed_at, NOW()),
+              confirmation_done = true,
+              pass_updated = true,
+              expert_id = ${finalExpertId || null},
+              expert_name = ${finalExpertName || null},
+              expert_photo = ${finalExpertPhoto || null},
+              updated_by = ${authUserId},
+              updated_at = NOW()
+          WHERE booking_id = ${inserted[0].bookingId}::uuid
+        `);
+
+        return {
+          bookingId: inserted[0].bookingId,
+          passId: inserted[0].passId,
+          nestPassBookingId: inserted[0].nestPassBookingId,
+          expertId: finalExpertId,
+          expertName: finalExpertName,
+          expertPhoto: finalExpertPhoto,
+          existingOrderId: null as string | null,
+          amountPaise: 0,
+          isNew: true,
+        };
+      }
+
       return {
         bookingId: inserted[0].bookingId,
         passId: inserted[0].passId,
@@ -1346,11 +1394,29 @@ export class NestBookingService {
         expertPhoto: inserted[0].expertPhoto,
         existingOrderId: null as string | null,
         amountPaise: payablePaise,
+        isNew: true,
       };
     }, { maxWait: 10000, timeout: 15000 });
 
-    // 8. If payable amount is 0 (pass or wallet covers everything), skip Razorpay
+    // Generate a random 4-digit OTP (1000–9999) after successful booking insertion (no SMS / no logging).
+    // Storage and API exposure intentionally deferred pending approval.
+    if (txResult.isNew) {
+      generateFourDigitOtp();
+    }
+
+    // 8. Payable amount is 0
     if (txResult.amountPaise === 0) {
+      // Normal booking with ₹0 payable (e.g. 100% coupon): no Razorpay.
+      // Check expert availability now: assigned if available, booked if not.
+      // (Pass bookings were already finalised inside the transaction above.)
+      if (!dto.is_pass_booking) {
+        await this.confirmPaymentAndAssignExpert({
+          bookingId: txResult.bookingId,
+          orderId: '',
+          paymentId: '',
+          actor: authUserId,
+        });
+      }
       const details = await this.getBookingDetailsSnapshot(txResult.bookingId);
       return {
         ...details,
@@ -1699,7 +1765,7 @@ export class NestBookingService {
           ? paymentEntity.currency.toUpperCase()
           : '';
 
-      if (!paymentId || rzStatus !== 'captured' || Number.isNaN(rzAmountPaise)) {
+      if (!paymentId || rzStatus !== 'captured' || Number.isNaN(rzAmountPaise) || !rzCurrency) {
         if (paymentId) {
           const fetched = await this.razorpayService.fetchPayment(paymentId);
           if (fetched.orderId !== orderId) {
@@ -2006,6 +2072,7 @@ export class NestBookingService {
                   updated_by = ${actor},
                   updated_at = NOW()
               WHERE booking_id = ${passRow.booking_id}
+                AND (remaining_visits IS NULL OR remaining_visits > 0)
             `);
             passUpdated = true;
           } else {
@@ -2106,11 +2173,12 @@ export class NestBookingService {
       const finalExpertPhoto = assigned ? assigned.expertPhoto : '';
 
       // Update payment & assignment details using validated status mapping (keeps payment_status independent)
+      // payment_id is saved as NULL when empty (0 rupee booking: no Razorpay payment happened)
       await tx.$executeRaw(Prisma.sql`
         UPDATE nest_bookings
         SET status = ${resolvedStatus.status},
             status_label = ${resolvedStatus.statusLabel},
-            payment_id = ${paymentId},
+            payment_id = ${paymentId || null},
             payment_status = true,
             confirmed_at = COALESCE(confirmed_at, NOW()),
             confirmation_done = true,
@@ -2155,25 +2223,83 @@ export class NestBookingService {
     const isCompleted = resolved.statusLabel === BOOKING_STATUS.COMPLETED;
 
     const applyUpdate = async (tx: Prisma.TransactionClient) => {
-      const updated = await tx.$queryRaw<{ booking_id: string; status: boolean; status_label: string }[]>(
-        Prisma.sql`
-          UPDATE nest_bookings
-          SET status = ${resolved.status},
-              status_label = ${resolved.statusLabel},
-              completed_time = ${isCompleted ? Prisma.sql`COALESCE(completed_time, NOW())` : Prisma.sql`completed_time`},
-              updated_by = ${actor},
-              updated_at = NOW()
-          WHERE booking_id = ${bookingId}::uuid
-          RETURNING booking_id::text AS booking_id, status, status_label
-        `,
-      );
-      if (!updated[0]) {
+      const currentRows = await tx.$queryRaw<{
+        booking_id: string;
+        user_id: string | null;
+        status_label: string;
+        is_pass_booking: boolean;
+        nest_pass_booking_id: string | null;
+        pass_updated: boolean;
+      }[]>(Prisma.sql`
+        SELECT booking_id::text                   AS booking_id,
+               user_id,
+               COALESCE(status_label, '')         AS status_label,
+               COALESCE(is_pass_booking, false)   AS is_pass_booking,
+               nest_pass_booking_id,
+               COALESCE(pass_updated, false)      AS pass_updated
+        FROM nest_bookings
+        WHERE booking_id = ${bookingId}::uuid
+        FOR UPDATE
+      `);
+
+      const current = currentRows[0];
+      if (!current) {
         throw new NotFoundException({
           success: false,
           message: 'Booking not found',
           errors: [],
         });
       }
+
+      const shouldRestorePassVisit =
+        resolved.statusLabel === BOOKING_STATUS.CANCELLED &&
+        current.status_label.trim().toLowerCase() !== BOOKING_STATUS.CANCELLED &&
+        current.is_pass_booking === true &&
+        Boolean(current.nest_pass_booking_id) &&
+        current.pass_updated === true &&
+        Boolean(current.user_id);
+
+      let nextPassUpdated = current.pass_updated;
+      if (shouldRestorePassVisit) {
+        await tx.$queryRaw(Prisma.sql`
+          SELECT booking_id
+          FROM nestpass_booking
+          WHERE booking_id = ${current.nest_pass_booking_id!}
+            AND user_id = ${current.user_id!}
+          FOR UPDATE
+          LIMIT 1
+        `);
+
+        const restored = await tx.$executeRaw(Prisma.sql`
+          UPDATE nestpass_booking
+          SET remaining_visits = CASE
+                WHEN remaining_visits IS NULL THEN NULL
+                ELSE remaining_visits + 1
+              END,
+              completed_visits = GREATEST(0, completed_visits - 1),
+              updated_by = ${actor},
+              updated_at = NOW()
+          WHERE booking_id = ${current.nest_pass_booking_id!}
+            AND user_id = ${current.user_id!}
+        `);
+        if (restored > 0) {
+          nextPassUpdated = false;
+        }
+      }
+
+      const updated = await tx.$queryRaw<{ booking_id: string; status: boolean; status_label: string }[]>(
+        Prisma.sql`
+          UPDATE nest_bookings
+          SET status = ${resolved.status},
+              status_label = ${resolved.statusLabel},
+              completed_time = ${isCompleted ? Prisma.sql`COALESCE(completed_time, NOW())` : Prisma.sql`completed_time`},
+              pass_updated = ${nextPassUpdated},
+              updated_by = ${actor},
+              updated_at = NOW()
+          WHERE booking_id = ${bookingId}::uuid
+          RETURNING booking_id::text AS booking_id, status, status_label
+        `,
+      );
       return updated[0];
     };
 
@@ -2427,10 +2553,11 @@ export class NestBookingService {
 
   /**
    * Selects and locks the best available expert for the requested slot inside the caller's transaction.
-   * Experts come from expert_society_master only (no user_masters / expert_masters dependency).
+   * Experts come from expert_society_master; the expert NAME comes from user_masters
+   * (user_masters.expert_id = expert_society_master.expert_id). No expert_live_tracking / expert_masters.
    * Priority:
    * 1. Pre-chosen expert if still free under lock,
-   * 2. Online first (expert_live_tracking.online_status = true),
+   * 2. Online first (no live-tracking table, so onlineStatus is always false),
    * 3. Fewest blocking bookings on bookingDate,
    * 4. Deterministic expert_id ASC.
    */
@@ -2454,7 +2581,7 @@ export class NestBookingService {
     if (bookingStartMin === null) return null;
     const bookingEndMin = bookingStartMin + args.durationMin;
 
-    // Fetch experts actively mapped to this society (expert_society_master only)
+    // Fetch experts actively mapped to this society (expert_society_master + user_masters for the name)
     const mappedExperts = await tx.$queryRaw<
       {
         expertId: string;
@@ -2466,14 +2593,14 @@ export class NestBookingService {
       }[]
     >(Prisma.sql`
       SELECT esm.expert_id                              AS "expertId",
-             COALESCE(elt.expert_name, esm.expert_id)   AS "expertName",
-             COALESCE(elt.expert_image, '')             AS "expertPhoto",
-             COALESCE(elt.online_status, false)         AS "onlineStatus",
+             COALESCE(NULLIF(trim(um.name), ''), '')    AS "expertName",
+             ''::text                                   AS "expertPhoto",
+             false                                      AS "onlineStatus",
              to_char(esm.shift_start_time, 'HH24:MI')   AS "shiftStart",
              to_char(esm.shift_end_time,   'HH24:MI')   AS "shiftEnd"
       FROM expert_society_master esm
-      LEFT JOIN expert_live_tracking elt
-        ON elt.expert_id = esm.expert_id
+      LEFT JOIN user_masters um
+        ON um.expert_id = esm.expert_id
       WHERE esm.society_id = ${args.societyId}::bigint
         AND esm.is_active = true
         AND esm.expert_id IS NOT NULL

@@ -345,6 +345,14 @@ export class MemberAuthService {
     phoneNumber: string,
     purpose: string,
   ): Promise<OtpSendResponse> {
+    if (purpose.trim().toLowerCase().startsWith('booking:')) {
+      throw new BadRequestException({
+        success: false,
+        message: 'Invalid OTP purpose for authentication',
+        errors: [],
+      });
+    }
+
     const lockKey = `${phoneNumber}:${purpose}`;
 
     return this.runWithLock(lockKey, async () => {
@@ -503,6 +511,14 @@ export class MemberAuthService {
     context?: ClientAuditContext,
     res?: Response,
   ): Promise<VerifyOtpResponse> {
+    if (dto.purpose && dto.purpose.trim().toLowerCase().startsWith('booking:')) {
+      throw new BadRequestException({
+        success: false,
+        message: 'Invalid OTP purpose for authentication',
+        errors: [],
+      });
+    }
+
     // Stage 1 Parallelization:
     // Fetch latest OTP record and lookup user simultaneously in a single network round-trip
     const [otpRecord, user] = await Promise.all([
@@ -510,6 +526,7 @@ export class MemberAuthService {
         where: {
           phoneNumber: dto.phoneNumber,
           ...(dto.purpose ? { purpose: dto.purpose } : {}),
+          NOT: { purpose: { startsWith: 'booking:' } },
           isVerified: false,
         },
         orderBy: { createdAt: 'desc' },
