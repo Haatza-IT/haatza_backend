@@ -9,7 +9,9 @@ import { randomInt } from 'crypto';
 import { PrismaService } from '../../../database/prisma.service';
 import { RegisterSellerDto } from './dto/register-seller.dto';
 
-const ALREADY_REGISTERED = 'Email or phone number already registered';
+const ALREADY_SELLER = 'User is already registered as a seller';
+const DIFFERENT_ACCOUNTS = 'Email and phone number belong to different accounts';
+const AUDIT_USER = 'SELLER_REGISTRATION';
 const BCRYPT_ROUNDS = 10;
 const MAX_REFERRAL_ATTEMPTS = 5;
 const REFERRAL_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -23,24 +25,15 @@ export class RegisterHaatzaSellerService {
     async register(dto: RegisterSellerDto) {
         const { name, email, phoneNumber } = dto;
 
-        // Step 1: email and phone are checked independently (OR); email is case-insensitive
-        const existing = await this.prisma.userMaster.findFirst({
-            where: {
-                OR: [
-                    { email: { equals: email, mode: 'insensitive' } },
-                    { phoneNumber },
-                ],
-            },
-            select: { userId: true },
-        });
-        if (existing) this.throwAlreadyRegistered();
+        // Step 1: existing user (from any Haatza app) -> upgrade, never duplicate
+        const existing = await this.findExistingUser(email, phoneNumber);
+        if (existing) return this.upgradeToSeller(existing);
 
-        // Step 2: concurrency-safe seller ID from a Postgres sequence
+        // Step 2: brand new user
         const sellerId = await this.generateSellerId();
-
         const passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
 
-        // Step 3: insert (retry only if the referral code collides with another user's)
+        // Step 3: insert (retry only if the referral code collides)
         for (let attempt = 0; attempt < MAX_REFERRAL_ATTEMPTS; attempt++) {
             const referralCode = this.generateReferralCode();
             try {
@@ -53,8 +46,8 @@ export class RegisterHaatzaSellerService {
                         sellerId,
                         isSeller: true,
                         referralCode,
-                        createdBy: 'SELLER_REGISTRATION',
-                        updatedBy: 'SELLER_REGISTRATION',
+                        createdBy: AUDIT_USER,
+                        updatedBy: AUDIT_USER,
                     },
                     select: {
                         userId: true,
@@ -80,13 +73,14 @@ export class RegisterHaatzaSellerService {
                 };
             } catch (error: any) {
                 if (error?.code === 'P2002') {
-                    const target = JSON.stringify(error?.meta?.target ?? '').toLowerCase();
-                    // Race condition: another request registered the same email/phone first
-                    if (target.includes('email') || target.includes('phone')) {
-                        this.throwAlreadyRegistered();
+                    const details = JSON.stringify(error?.meta ?? '').toLowerCase();
+                    // Another request created this email/phone first: upgrade that user
+                    if (details.includes('email') || details.includes('phone')) {
+                        const created = await this.findExistingUser(email, phoneNumber);
+                        if (created) return this.upgradeToSeller(created);
                     }
-                    // Referral code collision -> generate a new code and retry
-                    if (target.includes('referral')) continue;
+                    // Referral code collision: try a new code
+                    if (details.includes('referral')) continue;
                 }
                 this.logger.error('Seller registration failed', error?.stack ?? error);
                 throw new InternalServerErrorException({
@@ -102,8 +96,82 @@ export class RegisterHaatzaSellerService {
         });
     }
 
-    private throwAlreadyRegistered(): never {
-        throw new ConflictException({ success: false, message: ALREADY_REGISTERED });
+    /** Finds a user by email (case-insensitive) OR phone number. */
+    private async findExistingUser(email: string, phoneNumber: string) {
+        const rows = await this.prisma.userMaster.findMany({
+            where: {
+                OR: [
+                    { email: { equals: email, mode: 'insensitive' } },
+                    { phoneNumber },
+                ],
+            },
+            select: {
+                userId: true,
+                email: true,
+                phoneNumber: true,
+                isSeller: true,
+                sellerId: true,
+                referralCode: true,
+            },
+        });
+
+        // Exact re-check, so "_" or "%" in an email can never match someone else
+        const matches = rows.filter(
+            (user) =>
+                user.email.toLowerCase() === email.toLowerCase() ||
+                user.phoneNumber === phoneNumber,
+        );
+
+        // Email is on one account and phone on another: do not guess
+        if (matches.length > 1) this.throwConflict(DIFFERENT_ACCOUNTS);
+
+        return matches[0] ?? null;
+    }
+
+    /** Turns an existing user into a seller. Name, email, phone and password are not touched. */
+    private async upgradeToSeller(user: {
+        userId: string;
+        isSeller: boolean;
+        sellerId: string | null;
+        referralCode: string;
+    }) {
+        if (user.isSeller) this.throwConflict(ALREADY_SELLER);
+
+        // Keep an old seller ID if there is one, else create it
+        const sellerId = user.sellerId ?? (await this.generateSellerId());
+
+        let updatedCount: number;
+        try {
+            // "isSeller: false" stops two requests from upgrading the same user
+            const result = await this.prisma.userMaster.updateMany({
+                where: { userId: user.userId, isSeller: false },
+                data: { isSeller: true, sellerId, updatedBy: AUDIT_USER },
+            });
+            updatedCount = result.count;
+        } catch (error: any) {
+            this.logger.error('Seller upgrade failed', error?.stack ?? error);
+            throw new InternalServerErrorException({
+                success: false,
+                message: 'Unable to register seller. Please try again later.',
+            });
+        }
+
+        if (updatedCount === 0) this.throwConflict(ALREADY_SELLER);
+
+        // Personal details are not returned, because the caller is not verified
+        return {
+            success: true,
+            message: 'Seller registered successfully',
+            data: {
+                user_id: user.userId,
+                sellerId,
+                referral_code: user.referralCode,
+            },
+        };
+    }
+
+    private throwConflict(message: string): never {
+        throw new ConflictException({ success: false, message });
     }
 
     /** nextval() is atomic: two simultaneous registrations can never receive the same number. */
