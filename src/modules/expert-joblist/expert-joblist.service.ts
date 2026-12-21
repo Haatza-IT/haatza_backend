@@ -24,7 +24,7 @@ export class ExpertJobListService {
         SELECT count(*)::int AS total
         FROM nest_bookings
         WHERE expert_id = ${expertId}
-          AND lower(trim(status_label)) = lower(${status})`,
+          AND lower(trim(status_label)) = ANY(${status}::text[])`,
             this.prisma.$queryRaw<JobRow[]>`
         SELECT table_id::text AS table_id,
                "flat_no/floor_no" AS flat_no_floor_no,
@@ -35,7 +35,7 @@ export class ExpertJobListService {
                booking_type
         FROM nest_bookings
         WHERE expert_id = ${expertId}
-          AND lower(trim(status_label)) = lower(${status})
+          AND lower(trim(status_label)) = ANY(${status}::text[])
         ORDER BY requested_at DESC, table_id
         LIMIT ${limit} OFFSET ${offset}`,
         ]);
