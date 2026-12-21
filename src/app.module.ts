@@ -30,9 +30,10 @@ import { NestBookingDetailsModule } from './modules/nestbooking-details/nestbook
 import { NestPassBookingModule } from './modules/nest-pass-booking/nest-pass-booking.module';
 import { RegisterHaatzaSellerModule } from './modules/haatzasellerauth/registerhaatzaseller/registerhaatzaseller.module';
 import { CheckHaatzaSellerModule } from './modules/haatzasellerauth/checkhaatzaseller/checkhaatzaseller.module';
+import { VerifyHaatzaSellerModule } from './modules/haatzasellerauth/verifyhaatzaseller/verifyhaatzaseller.module';
 import { ExpertReviewModule } from './modules/expert-review/expert-review.module';
 import { UserNestBookingReviewModule } from './modules/user-nest-booking-review/user-nest-booking-review.module';
-
+import { ExpertJobListModule } from './modules/expert-joblist/expert-joblist.module';
 
 
 
@@ -76,8 +77,10 @@ import { UserNestBookingReviewModule } from './modules/user-nest-booking-review/
     NestPassBookingModule,
     RegisterHaatzaSellerModule,
     CheckHaatzaSellerModule,
+    VerifyHaatzaSellerModule,
     ExpertReviewModule,
     UserNestBookingReviewModule,
+    ExpertJobListModule,
   ],
   providers: [
     {
