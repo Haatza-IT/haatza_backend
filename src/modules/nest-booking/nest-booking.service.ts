@@ -1290,7 +1290,7 @@ export class NestBookingService {
           ${bookingOtp},
           ${startedTimeIso}::timestamptz
         )
-        RETURNING booking_id::text                   AS "bookingId",               AS "bookingId",
+                RETURNING booking_id::text                   AS "bookingId",
                   COALESCE(pass_id, '')              AS "passId",
                   COALESCE(nest_pass_booking_id, '') AS "nestPassBookingId",
                   COALESCE(expert_id, '')            AS "expertId",

@@ -35,7 +35,7 @@ import { ExpertReviewModule } from './modules/expert-review/expert-review.module
 import { UserNestBookingReviewModule } from './modules/user-nest-booking-review/user-nest-booking-review.module';
 import { ExpertJobListModule } from './modules/expert-joblist/expert-joblist.module';
 import { UserPassBookingListModule } from './modules/userpassbookinglist/userpassbookinglist.module';
-
+import { UserPassBookingDetailsModule } from './modules/userpassbookingdetails/userpassbookingdetails.module';
 
 
 @Module({
@@ -82,7 +82,8 @@ import { UserPassBookingListModule } from './modules/userpassbookinglist/userpas
     ExpertReviewModule,
     UserNestBookingReviewModule,
     ExpertJobListModule,
-    UserPassBookingListModule
+    UserPassBookingListModule,
+    UserPassBookingDetailsModule,
   ],
   providers: [
     {
