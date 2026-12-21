@@ -29,7 +29,7 @@ export class ProductsService {
     private readonly prisma: PrismaService,
     @Inject(DeliveryService)
     private readonly deliveryService: DeliveryService,
-  ) {}
+  ) { }
 
   private getFromCache<T>(key: string): T | null {
     const entry = this.cache.get(key);
@@ -147,20 +147,20 @@ export class ProductsService {
       // Safe Relations
       category: product.category
         ? {
-            id: String(product.category.id ?? ''),
-            name: String(product.category.name ?? ''),
-            slug: String(product.category.slug ?? ''),
-            image: String(product.category.image ?? ''),
-          }
+          id: String(product.category.id ?? ''),
+          name: String(product.category.name ?? ''),
+          slug: String(product.category.slug ?? ''),
+          image: String(product.category.image ?? ''),
+        }
         : undefined,
       seller: product.seller
         ? {
-            sellerId: String(product.seller.sellerId ?? ''),
-            name: String(product.seller.name ?? ''),
-            companyName: String(product.seller.companyName ?? ''),
-            city: String(product.seller.city ?? ''),
-            state: String(product.seller.state ?? ''),
-          }
+          sellerId: String(product.seller.sellerId ?? ''),
+          name: String(product.seller.name ?? ''),
+          companyName: String(product.seller.companyName ?? ''),
+          city: String(product.seller.city ?? ''),
+          state: String(product.seller.state ?? ''),
+        }
         : undefined,
     };
 
@@ -402,10 +402,10 @@ export class ProductsService {
         ...(dto.productCoverImage !== undefined ? { productCoverImage: dto.productCoverImage } : {}),
         ...(dto.productCoverImages !== undefined
           ? {
-              productCoverImage: Array.isArray(dto.productCoverImages)
-                ? dto.productCoverImages[0]
-                : dto.productCoverImages,
-            }
+            productCoverImage: Array.isArray(dto.productCoverImages)
+              ? dto.productCoverImages[0]
+              : dto.productCoverImages,
+          }
           : {}),
         ...(dto.productImages !== undefined ? { productImages: dto.productImages as any } : {}),
         ...(dto.sku !== undefined ? { sku: dto.sku } : {}),
@@ -853,10 +853,10 @@ export class ProductsService {
           is_cart_added: isCartAdded,
           cart: cartRow
             ? {
-                cart_id: String(cartRow.cart_id),
-                variant_id: String(cartRow.variant_id ?? ''),
-                quantity: Number(cartRow.quantity),
-              }
+              cart_id: String(cartRow.cart_id),
+              variant_id: String(cartRow.variant_id ?? ''),
+              quantity: Number(cartRow.quantity),
+            }
             : null,
           delivery_charge: deliveryCharge,
           delivery_details: deliveryDetails,

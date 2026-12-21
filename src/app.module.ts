@@ -30,7 +30,7 @@ import { NestPassBookingModule } from './modules/nest-pass-booking/nest-pass-boo
 import { RegisterHaatzaSellerModule } from './modules/haatzasellerauth/registerhaatzaseller/registerhaatzaseller.module';
 import { CheckHaatzaSellerModule } from './modules/haatzasellerauth/checkhaatzaseller/checkhaatzaseller.module';
 import { ExpertReviewModule } from './modules/expert-review/expert-review.module';
-
+import { UserNestBookingReviewModule } from './modules/user-nest-booking-review/user-nest-booking-review.module';
 
 
 
@@ -75,6 +75,7 @@ import { ExpertReviewModule } from './modules/expert-review/expert-review.module
     RegisterHaatzaSellerModule,
     CheckHaatzaSellerModule,
     ExpertReviewModule,
+    UserNestBookingReviewModule,
   ],
   providers: [
     {

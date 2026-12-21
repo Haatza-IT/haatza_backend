@@ -212,6 +212,7 @@ function parseClock(text: string): number | null {
   return h * 60 + Number(match[2]);
 }
 
+// "09:00:00" also works: parseClock reads the hours and minutes and ignores the seconds
 function parseWorkingHours(text: string | null): { open: number; close: number } | null {
   if (!text) return null;
   const [a, b] = text.split('-');
@@ -367,10 +368,12 @@ export class NestDashboardService implements OnModuleInit {
 
     // Round 2: from the cache (no database call when the cache is warm)
     // CHANGED (2b): added the live expert availability check for the society (not cached)
-    const [localityData, couponRowsAll, expertsAvailable] = await Promise.all([
+    // CHANGED (5a): added the society shift time check (not cached)
+    const [localityData, couponRowsAll, expertsAvailable, withinShift] = await Promise.all([
       this.getLocalityData(locality),
       this.getCoupons(couponType),
       this.getSocietyExpertAvailability(society?.societyId ?? address.society_id),
+      this.isWithinSocietyShift(society?.societyId ?? address.society_id),
     ]);
 
     const { durations: durationRows, area } = localityData;
@@ -448,7 +451,8 @@ export class NestDashboardService implements OnModuleInit {
       activePass: passRows.map((r) => this.mapActivePass(r)),
       // true if at least one duration can be booked right now
       // CHANGED (3): also false when every expert of the society is busy
-      acceptInstantBooking: durations.some((d) => d.acceptInstant) && expertsAvailable,
+      // CHANGED (5b): also false outside the society shift timings
+      acceptInstantBooking: durations.some((d) => d.acceptInstant) && expertsAvailable && withinShift,
     };
   }
 
@@ -585,6 +589,27 @@ export class NestDashboardService implements OnModuleInit {
     const row = rows[0];
     if (!row || row.total === 0) return true;
     return row.free > 0;
+  }
+
+  // CHANGED (5): is the current IST time inside the society's shift? (not cached)
+  // Returns true if there is no society or no shift timing, so the old behaviour stays.
+  private async isWithinSocietyShift(societyId: string | null | undefined): Promise<boolean> {
+    const id = societyId?.trim();
+    if (!id || !/^\d+$/.test(id)) return true;
+
+    const rows = await this.prisma.$queryRaw<{ start: string | null; end: string | null }[]>`
+      SELECT shift_start_time::text AS "start", shift_end_time::text AS "end"
+      FROM society_master
+      WHERE society_id = ${id}::bigint`;
+
+    const start = parseClock(rows[0]?.start ?? '');
+    const end = parseClock(rows[0]?.end ?? '');
+    if (start === null || end === null) return true;
+
+    const now = minutesNowIst();
+    return start <= end
+      ? now >= start && now <= end
+      : now >= start || now <= end; // overnight shift, e.g. 22:00 to 06:00
   }
 
   // ---------- helpers ----------

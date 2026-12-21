@@ -159,6 +159,7 @@
     expertPhoto             String?  @map("expert_photo")
   averageRating           Decimal @default(0) @map("average_rating") @db.Decimal(3, 2)
   totalJobs               Int     @default(0) @map("total_jobs")
+  tableId                 String  @unique @default(dbgenerated("gen_random_uuid()")) @map("table_id") @db.Uuid
   }
 
   model PasswordResetToken {
@@ -1174,6 +1175,7 @@
     sgst                   Decimal?                 @db.Decimal
     igst                   Decimal?                 @db.Decimal
     user_address_id        String?                  @db.Uuid
+    table_id               String                   @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
     expert_masters         expert_masters?          @relation(fields: [expert_id], references: [expert_id], onDelete: NoAction, onUpdate: NoAction)
   }
 
