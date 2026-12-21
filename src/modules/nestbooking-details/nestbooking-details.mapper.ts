@@ -5,6 +5,9 @@ import type {
     NestBookingDetailsRow,
 } from './nestbooking-details.types';
 
+/** Fixed contact number returned as "call". Not stored in or fetched from the database. */
+const BOOKING_CALL_NUMBER = '+919110814188';
+
 const asString = (value: unknown): string =>
     typeof value === 'string' ? value : value == null ? '' : String(value);
 
@@ -151,9 +154,10 @@ export async function fetchNestBookingDetailsRow(
 }
 
 /**
- * Maps a raw booking details row to the canonical 53-field response object
+ * Maps a raw booking details row to the canonical 54-field response object
  * with strict type-aware defaults (no null or undefined values anywhere).
  * extended_details falls back to an empty object when nest_duration has no matching row or no extend* columns.
+ * call is a fixed value and does not come from the row.
  */
 export function mapNestBookingDetails(
     row: NestBookingDetailsRow,
@@ -220,5 +224,7 @@ export function mapNestBookingDetails(
 
         otp: asString(row.otp),
         extended_details: asExtendedDetails(row.extended_details),
+
+        call: BOOKING_CALL_NUMBER,
     };
 }

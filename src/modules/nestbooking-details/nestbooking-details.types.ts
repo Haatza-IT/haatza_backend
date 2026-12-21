@@ -73,6 +73,10 @@ export interface NestBookingDetails {
     otp: string;
     /** nest_duration "extend*" columns for this booking's locality + duration as a JSON object, {} when none */
     extended_details: unknown;
+
+    // J. Contact
+    /** Fixed contact number, not stored in the database */
+    call: string;
 }
 
 export interface NestBookingDetailsRow {

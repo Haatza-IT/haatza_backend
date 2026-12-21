@@ -160,6 +160,7 @@
   averageRating           Decimal @default(0) @map("average_rating") @db.Decimal(3, 2)
   totalJobs               Int     @default(0) @map("total_jobs")
   tableId                 String  @unique @default(dbgenerated("gen_random_uuid()")) @map("table_id") @db.Uuid
+  isSellerOnboarded   Boolean   @default(false)
   }
 
   model PasswordResetToken {

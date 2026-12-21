@@ -56,6 +56,7 @@ export class RegisterHaatzaSellerService {
                         phoneNumber: true,
                         sellerId: true,
                         referralCode: true,
+                        isSellerOnboarded: true,
                     },
                 });
 
@@ -69,6 +70,7 @@ export class RegisterHaatzaSellerService {
                         phone: user.phoneNumber,
                         sellerId: user.sellerId,
                         referral_code: user.referralCode,
+                        isSellerOnboarded: user.isSellerOnboarded,
                     },
                 };
             } catch (error: any) {
@@ -112,6 +114,7 @@ export class RegisterHaatzaSellerService {
                 isSeller: true,
                 sellerId: true,
                 referralCode: true,
+                isSellerOnboarded: true,
             },
         });
 
@@ -134,6 +137,7 @@ export class RegisterHaatzaSellerService {
         isSeller: boolean;
         sellerId: string | null;
         referralCode: string;
+        isSellerOnboarded: boolean;
     }) {
         if (user.isSeller) this.throwConflict(ALREADY_SELLER);
 
@@ -166,6 +170,7 @@ export class RegisterHaatzaSellerService {
                 user_id: user.userId,
                 sellerId,
                 referral_code: user.referralCode,
+                isSellerOnboarded: user.isSellerOnboarded,
             },
         };
     }

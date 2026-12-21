@@ -9,11 +9,15 @@ export class CheckHaatzaSellerService {
 
     async checkEmail(email: string) {
         try {
-            const user = await this.prisma.userMaster.findFirst({
+            const users = await this.prisma.userMaster.findMany({
                 where: { email: { equals: email, mode: 'insensitive' } },
-                select: { userId: true },
+                select: { email: true, isSeller: true },
             });
-            return this.buildResponse(!!user);
+            // Exact re-check, so "_" or "%" in an email can never match someone else
+            const matches = users.filter(
+                (user) => user.email.toLowerCase() === email.toLowerCase(),
+            );
+            return this.buildResponse(matches[0] ?? null);
         } catch (error: any) {
             this.handleError('Email existence check failed', error);
         }
@@ -23,18 +27,22 @@ export class CheckHaatzaSellerService {
         try {
             const user = await this.prisma.userMaster.findFirst({
                 where: { phoneNumber },
-                select: { userId: true },
+                select: { isSeller: true },
             });
-            return this.buildResponse(!!user);
+            return this.buildResponse(user);
         } catch (error: any) {
             this.handleError('Phone existence check failed', error);
         }
     }
 
-    private buildResponse(exists: boolean) {
+    private buildResponse(user: { isSeller: boolean } | null) {
+        if (!user) {
+            return { success: true, message: 'User does not exist' };
+        }
         return {
             success: true,
-            message: exists ? 'User already exists' : 'User does not exist',
+            message: 'User already exists',
+            isSeller: user.isSeller,
         };
     }
 
