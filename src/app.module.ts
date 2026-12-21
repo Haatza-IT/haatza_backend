@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule, ThrottlerGuard, seconds } from '@nestjs/throttler';
+import { ScheduleModule } from '@nestjs/schedule';   // <- add this line
 import { PrismaModule } from './database/prisma.module';
 import { MembersModule } from './modules/members/members.module';
 import { SellersModule } from './modules/sellers/sellers.module';
@@ -38,6 +39,7 @@ import { UserNestBookingReviewModule } from './modules/user-nest-booking-review/
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
+    ScheduleModule.forRoot(),
     // Rate Limiting: In-memory throttler protecting endpoints against brute-force and spamming
     // Default limit: 60 requests per minute per IP for general endpoints
     ThrottlerModule.forRoot([

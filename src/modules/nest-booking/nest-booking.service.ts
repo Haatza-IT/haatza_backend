@@ -1240,7 +1240,8 @@ export class NestBookingService {
           sgst,
           igst,
           user_address_id,
-          otp
+          otp,
+          requested_at
         ) VALUES (
           ${initialStatus.status},
           ${initialStatus.statusLabel},
@@ -1286,9 +1287,10 @@ export class NestBookingService {
           ${expectedSgst}::numeric,
           0,
           ${dto.user_address_id}::uuid,
-          ${bookingOtp}
+          ${bookingOtp},
+          ${startedTimeIso}::timestamptz
         )
-        RETURNING booking_id::text                   AS "bookingId",
+        RETURNING booking_id::text                   AS "bookingId",               AS "bookingId",
                   COALESCE(pass_id, '')              AS "passId",
                   COALESCE(nest_pass_booking_id, '') AS "nestPassBookingId",
                   COALESCE(expert_id, '')            AS "expertId",
@@ -1897,8 +1899,26 @@ export class NestBookingService {
     }
     return mapNestBookingDetails(row);
   }
+  /**
+ * Used by the payment reconcile job only.
+ * The caller must already have verified with Razorpay that the payment
+ * is captured, in INR, and that the amount matches the booking.
+ */
+  async confirmCapturedPaymentFromJob(
+    bookingId: string,
+    orderId: string,
+    paymentId: string,
+  ): Promise<VerifyPaymentBaseData & { duplicateWebhook?: boolean }> {
+    return this.confirmPaymentAndAssignExpert({
+      bookingId,
+      orderId,
+      paymentId,
+      actor: 'payment_reconcile_job',
+    });
+  }
 
   private async confirmPaymentAndAssignExpert(input: {
+
     bookingId: string;
     orderId: string;
     paymentId: string;
