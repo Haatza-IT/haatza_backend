@@ -407,7 +407,13 @@ export class NestDashboardService implements OnModuleInit {
         passBookingId: str(activeMatch?.passBookingId),
         remainingVisits: num(activeMatch?.remaining_visits),
         acceptSchedule: d.accept_schedule === true,
-        acceptInstant: bookingAllowed && d.accept_instance === true && this.canBookInstantly(area, d.duration),
+        // CHANGED (6): also false when all experts are busy or outside the society shift
+        acceptInstant:
+          expertsAvailable &&
+          withinShift &&
+          bookingAllowed &&
+          d.accept_instance === true &&
+          this.canBookInstantly(area, d.duration),
       };
     });
 
@@ -450,9 +456,8 @@ export class NestDashboardService implements OnModuleInit {
       passes,
       activePass: passRows.map((r) => this.mapActivePass(r)),
       // true if at least one duration can be booked right now
-      // CHANGED (3): also false when every expert of the society is busy
-      // CHANGED (5b): also false outside the society shift timings
-      acceptInstantBooking: durations.some((d) => d.acceptInstant) && expertsAvailable && withinShift,
+      // CHANGED (6): expert and shift checks are already applied to each duration above
+      acceptInstantBooking: durations.some((d) => d.acceptInstant),
     };
   }
 
