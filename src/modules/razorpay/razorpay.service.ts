@@ -24,6 +24,15 @@ export interface RazorpayPaymentSnapshot {
   currency: string;
 }
 
+export interface RazorpayOrderSnapshot {
+  id: string;
+  amountPaise: number;
+  amountPaidPaise: number;
+  amountDuePaise: number;
+  currency: string;
+  status: string;
+}
+
 /**
  * Encapsulates all Razorpay SDK interactions.
  * Reads RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET exclusively through ConfigService.
@@ -183,6 +192,32 @@ export class RazorpayService {
       throw new ServiceUnavailableException({
         success: false,
         message: 'Unable to verify payment status with Razorpay right now. Please try again.',
+        errors: [],
+      });
+    }
+  }
+
+  /**
+   * Fetches live order details directly from Razorpay API (read-only helper).
+   */
+  async fetchOrder(orderId: string): Promise<RazorpayOrderSnapshot> {
+    const client = this.getClient();
+    try {
+      const order = await client.orders.fetch(orderId);
+      return {
+        id: String(order.id ?? orderId),
+        amountPaise: Number(order.amount ?? 0),
+        amountPaidPaise: Number(order.amount_paid ?? 0),
+        amountDuePaise: Number(order.amount_due ?? 0),
+        currency: String(order.currency ?? ''),
+        status: String(order.status ?? ''),
+      };
+    } catch (err) {
+      const safeReason = err instanceof Error ? err.message : 'Order lookup failed';
+      this.logger.error(`Razorpay order fetch failed for order=${orderId}: ${safeReason}`);
+      throw new ServiceUnavailableException({
+        success: false,
+        message: 'Unable to fetch payment order details from Razorpay right now. Please try again.',
         errors: [],
       });
     }

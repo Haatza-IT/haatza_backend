@@ -40,6 +40,7 @@ import { UserPassBookingDetailsModule } from './modules/userpassbookingdetails/u
 import { ExpertJobListDetailsModule } from './modules/expertjoblistdetails/expertjoblistdetails.module';
 import { SellerDashboardModule } from './modules/sellerdashboard/sellerdashboard.module';
 import { RescheduleModule } from './modules/nest-expert-reschedule/reschedule.module';
+import { TipsModule } from './modules/tips/tips.module';
 
 @Module({
   imports: [
@@ -90,7 +91,8 @@ import { RescheduleModule } from './modules/nest-expert-reschedule/reschedule.mo
     UserPassBookingDetailsModule,
     ExpertJobListDetailsModule,
     SellerDashboardModule,
-    RescheduleModule
+    RescheduleModule,
+    TipsModule
   ],
   providers: [
     {
