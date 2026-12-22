@@ -4,9 +4,13 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../database/prisma.service';
 import { verifyPassword } from '../../../common/utils/password.util';
+import { setRefreshTokenCookie } from '../../../common/utils/cookie.util';
+import { AuthService } from '../../auth/auth.service';
+import type { ClientAuditContext } from '../../auth/auth.types';
 import type { SellerLoginEmailDto } from './sellerlogin.schema';
 import type {
   SellerLoginDetails,
@@ -115,14 +119,19 @@ export class SellerLoginService {
   constructor(
     @Inject(PrismaService)
     private readonly prisma: PrismaService,
+    @Inject(AuthService)
+    private readonly authService: AuthService,
   ) {}
 
   /**
    * Authenticates a Haatza seller via email and password against public.user_masters.
-   * Reuses verifyPassword (bcryptjs) and returns exactly 35 non-null seller fields.
+   * Reuses verifyPassword (bcryptjs) and AuthService.createSession() for JWT + refresh token.
+   * Delivers tokens via headers/HttpOnly cookie and returns the exact existing 35-field body.
    */
   async loginWithEmail(
     dto: SellerLoginEmailDto,
+    context?: ClientAuditContext,
+    res?: Response,
   ): Promise<SellerLoginEmailResponse> {
     const rows = await this.prisma.$queryRaw<SellerLoginRow[]>(Prisma.sql`
       SELECT
@@ -199,6 +208,16 @@ export class SellerLoginService {
         message: 'Seller account is inactive',
         errors: [],
       });
+    }
+
+    // Create session using existing global AuthService (keeps role: 'member' JWT payload untouched)
+    const session = await this.authService.createSession(user.userId, user.email, context);
+    if (res && typeof res.cookie === 'function') {
+      setRefreshTokenCookie(res, session.refreshToken);
+    }
+    if (res && typeof res.setHeader === 'function') {
+      res.setHeader('x-access-token', session.accessToken);
+      res.setHeader('Authorization', `Bearer ${session.accessToken}`);
     }
 
     return {

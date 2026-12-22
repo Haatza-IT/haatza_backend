@@ -1,5 +1,8 @@
 import type { Response } from 'express';
 
+export const REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days (604,800 seconds)
+export const REFRESH_TOKEN_TTL_MS = REFRESH_TOKEN_TTL_SECONDS * 1000; // 7 days in ms (604,800,000 ms)
+
 /**
  * Parses HTTP cookie header into key-value pairs.
  * Safely handles malformed cookie encoding without crashing the request.
@@ -52,16 +55,25 @@ function resolveCookieOptions(): { sameSite: 'strict' | 'lax' | 'none'; secure: 
 
 /**
  * Sets HttpOnly, Secure, SameSite refresh token cookie.
+ * Defaults to 7 days on login; pass remaining maxAgeMs on token rotation.
  */
-export function setRefreshTokenCookie(res: Response, token: string): void {
+export function setRefreshTokenCookie(
+  res: Response,
+  token: string,
+  maxAgeMs?: number,
+): void {
   const { sameSite, secure } = resolveCookieOptions();
+  const resolvedMaxAge =
+    maxAgeMs !== undefined && Number.isFinite(maxAgeMs)
+      ? Math.max(0, Math.floor(maxAgeMs))
+      : REFRESH_TOKEN_TTL_MS;
 
   res.cookie('refreshToken', token, {
     httpOnly: true,
     secure,
     sameSite,
     path: '/',
-    maxAge: 2 * 60 * 60 * 1000, // 2 hours in milliseconds (7,200,000 ms)
+    maxAge: resolvedMaxAge,
   });
 }
 

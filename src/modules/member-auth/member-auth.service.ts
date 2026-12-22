@@ -14,6 +14,7 @@ import { AuthService } from '../auth/auth.service';
 import { Fast2SmsService } from './fast2sms.service';
 import { EmailService } from './email.service';
 import { hashPassword, verifyPassword } from '../../common/utils/password.util';
+import { setRefreshTokenCookie } from '../../common/utils/cookie.util';
 import type { ClientAuditContext } from '../auth/auth.types';
 import type {
   CheckUserQueryDto,
@@ -165,18 +166,11 @@ export class MemberAuthService {
   }
 
   /**
-   * Sets the 2-hour HTTP-only refresh token cookie on Express response if available.
+   * Sets the HTTP-only refresh token cookie using the shared cookie utility (fixed 7-day session).
    */
   private setRefreshCookie(res: Response | undefined, refreshToken: string): void {
     if (!res || typeof res.cookie !== 'function') return;
-    const isProduction = process.env.NODE_ENV === 'production';
-    res.cookie('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? 'none' : 'lax', // 'none' required for cross-origin HTTPS requests
-      maxAge: 7200 * 1000, // 2 hours in ms
-      path: '/',
-    });
+    setRefreshTokenCookie(res, refreshToken);
   }
 
   // =========================================================================

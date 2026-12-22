@@ -1,12 +1,13 @@
 import { Injectable, UnauthorizedException, Inject } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { PrismaService } from '../../database/prisma.service';
+import { REFRESH_TOKEN_TTL_SECONDS } from '../../common/utils/cookie.util';
 import type { JwtPayload, TokenSession, ClientAuditContext } from './auth.types';
 
 @Injectable()
 export class AuthService {
   private readonly ACCESS_TOKEN_TTL_SECONDS = 900; // 15 minutes
-  private readonly REFRESH_TOKEN_TTL_SECONDS = 7200; // 2 hours (120 minutes)
+  private readonly REFRESH_TOKEN_TTL_SECONDS = REFRESH_TOKEN_TTL_SECONDS; // 7 days (604800 seconds)
 
   constructor(
     @Inject(PrismaService)
@@ -170,7 +171,7 @@ export class AuthService {
 
   /**
    * Creates an active token session (Access Token + Hashed Refresh Token in DB).
-   * Valid for 2 hours (7200 seconds) with location and client audit tracking.
+   * Fixed 7-day maximum lifetime (604800 seconds) from original login with audit tracking.
    */
   async createSession(
     userId: string,
@@ -206,7 +207,7 @@ export class AuthService {
 
   /**
    * Refreshes a session by rotating the refresh token and generating a fresh access token.
-   * Enforces 2-hour session expiration and records refreshing location/device.
+   * Enforces the fixed 7-day session expiration from original login (rotation never extends expiresAt).
    */
   async refreshSession(
     rawRefreshToken: string,
@@ -260,11 +261,12 @@ export class AuthService {
       });
     }
 
-    // Check expiration (Strict 2-hour timeout)
-    if (new Date() > tokenRecord.expiresAt) {
+    // Check expiration (Fixed 7-day session limit from original login)
+    const remainingMs = tokenRecord.expiresAt.getTime() - Date.now();
+    if (remainingMs <= 0) {
       throw new UnauthorizedException({
         success: false,
-        message: 'Refresh token has expired (2-hour session limit). Please log in again.',
+        message: 'Refresh token has expired (7-day session limit). Please log in again.',
         errors: [],
       });
     }
@@ -289,10 +291,11 @@ export class AuthService {
       },
     });
 
-    // 2. Generate new token pair with fresh 2-hour expiration
+    // 2. Generate new token pair preserving the original session's fixed expiresAt
     const newRawRefreshToken = this.generateSecureRandomToken();
     const newTokenHash = this.hashToken(newRawRefreshToken);
-    const newExpiresAt = new Date(Date.now() + this.REFRESH_TOKEN_TTL_SECONDS * 1000);
+    const newExpiresAt = tokenRecord.expiresAt;
+    const remainingSeconds = Math.floor(remainingMs / 1000);
 
     await this.prisma.refreshToken.create({
       data: {
@@ -311,7 +314,7 @@ export class AuthService {
       accessToken: newAccessToken,
       refreshToken: newRawRefreshToken,
       expiresIn: this.ACCESS_TOKEN_TTL_SECONDS,
-      refreshTokenExpiresIn: this.REFRESH_TOKEN_TTL_SECONDS,
+      refreshTokenExpiresIn: remainingSeconds,
     };
   }
 

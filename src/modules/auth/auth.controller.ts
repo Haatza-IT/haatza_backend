@@ -32,8 +32,8 @@ export class AuthController {
   }
 
   /**
-   * Refreshes member access token using the HttpOnly refresh token cookie.
-   * Enforces 2-hour session lifetime and records device & location context.
+   * Refreshes access token using the HttpOnly refresh token cookie (or x-refresh-token header).
+   * Enforces fixed 7-day session lifetime from original login and records device & location context.
    */
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
@@ -50,8 +50,12 @@ export class AuthController {
 
     const session = await this.authService.refreshSession(rawRefreshToken || '', auditContext);
 
-    // Set new rotated refresh token in secure HttpOnly cookie (2-hour lifetime)
-    setRefreshTokenCookie(res, session.refreshToken);
+    // Set rotated refresh token in HttpOnly cookie with remaining session lifetime (never extends 7-day deadline)
+    const remainingMs =
+      session.refreshTokenExpiresIn !== undefined
+        ? Math.max(0, session.refreshTokenExpiresIn * 1000)
+        : undefined;
+    setRefreshTokenCookie(res, session.refreshToken, remainingMs);
 
     // Provide access token in standard headers
     res.setHeader('x-access-token', session.accessToken);

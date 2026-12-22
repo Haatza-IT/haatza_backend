@@ -6,8 +6,12 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import * as crypto from 'crypto';
+import type { Response } from 'express';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../database/prisma.service';
+import { setRefreshTokenCookie } from '../../../common/utils/cookie.util';
+import { AuthService } from '../../auth/auth.service';
+import type { ClientAuditContext } from '../../auth/auth.types';
 import type { VerifyHaatzaSellerOtpDto } from './verifyhaatzaseller.schema';
 import type {
   HaatzaSellerDetails,
@@ -115,6 +119,8 @@ export class VerifyHaatzaSellerService {
   constructor(
     @Inject(PrismaService)
     private readonly prisma: PrismaService,
+    @Inject(AuthService)
+    private readonly authService: AuthService,
   ) {}
 
   /** Matches MemberAuthService encryption key derivation for otp_storage. */
@@ -157,11 +163,14 @@ export class VerifyHaatzaSellerService {
   }
 
   /**
-   * Verifies a Haatza seller OTP against the existing `otp_storage` table
-   * and returns exactly 34 non-null seller fields from `public.user_masters`.
+   * Verifies a Haatza seller OTP against the existing `otp_storage` table,
+   * creates a session via AuthService (headers + HttpOnly cookie),
+   * and returns the exact existing 34 non-null seller fields from `public.user_masters`.
    */
   async verifySellerOtp(
     dto: VerifyHaatzaSellerOtpDto,
+    context?: ClientAuditContext,
+    res?: Response,
   ): Promise<VerifyHaatzaSellerOtpResponse> {
     const purpose = dto.purpose || 'login';
     if (purpose.trim().toLowerCase().startsWith('booking:')) {
@@ -323,6 +332,16 @@ export class VerifyHaatzaSellerService {
         message: 'OTP has already been used. Please request a new OTP.',
         errors: [],
       });
+    }
+
+    // Create session using existing global AuthService (keeps role: 'member' JWT payload untouched)
+    const session = await this.authService.createSession(seller.userId, seller.email, context);
+    if (res && typeof res.cookie === 'function') {
+      setRefreshTokenCookie(res, session.refreshToken);
+    }
+    if (res && typeof res.setHeader === 'function') {
+      res.setHeader('x-access-token', session.accessToken);
+      res.setHeader('Authorization', `Bearer ${session.accessToken}`);
     }
 
     return {

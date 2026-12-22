@@ -83,7 +83,7 @@ export class MemberAuthController {
 
   /**
    * 2. POST /login_email
-   * Authenticates member with email and password, issuing 15-minute JWT and 2-hour refresh token.
+   * Authenticates member with email and password, issuing 15-minute JWT and 7-day refresh token.
    */
   @Post('login_email')
   @HttpCode(HttpStatus.OK)
