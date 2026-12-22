@@ -327,7 +327,7 @@ export class NestDashboardService implements OnModuleInit {
           WHERE user_id = ${userId}
             AND (
               ((status_label IS NULL OR trim(status_label) = '') AND status = true)
-              OR lower(COALESCE(status_label, '')) IN ('booked', 'reschedule', 'confirmed', 'assigned', 'ongoing', 'completed')
+              OR lower(COALESCE(status_label, '')) IN ('booked', 'reschedule', 'rescheduled', 'confirmed', 'assigned', 'ongoing', 'completed')
             )`,
         // All active passes of the user (no LIMIT), soonest expiry first
         this.prisma.$queryRaw<ActivePassRow[]>`
@@ -583,7 +583,7 @@ export class NestDashboardService implements OnModuleInit {
              (count(*) FILTER (WHERE NOT EXISTS (
                SELECT 1 FROM nest_bookings b
                WHERE b.expert_id = e.expert_id
-                 AND lower(trim(COALESCE(b.status_label, ''))) IN ('assigned', 'booked', 'ongoing', 'reschedule')
+                 AND lower(trim(COALESCE(b.status_label, ''))) IN ('assigned', 'booked', 'ongoing', 'reschedule', 'rescheduled')
              )))::int AS free
       FROM (
         SELECT DISTINCT expert_id

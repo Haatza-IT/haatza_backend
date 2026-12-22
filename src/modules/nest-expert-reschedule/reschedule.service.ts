@@ -1,11 +1,15 @@
 import {
     BadRequestException,
     ConflictException,
+    Inject,
     Injectable,
+    Logger,
     NotFoundException,
     UnprocessableEntityException,
 } from "@nestjs/common";
+import { Prisma } from "../../generated/prisma/client";
 import { PrismaService } from "../../database/prisma.service";
+import { NotificationsService } from "../notifications/notifications.service";
 import { isExpertFree, Slot } from "./reschedule.availability";
 
 // "confirmed" and "reschedule" are kept so bookings saved by the old code can still be moved
@@ -40,15 +44,63 @@ function buildSlot(start: Date, seconds: number): Slot & { time: Date; day: stri
     };
 }
 
+function formatIstDateTime(date: Date): { bookingDate: string; bookingTime: string } {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+    }).formatToParts(date);
+    const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+    const hour = get("hour") === "24" ? "00" : get("hour");
+    return {
+        bookingDate: `${get("year")}-${get("month")}-${get("day")}`,
+        bookingTime: `${hour}:${get("minute")}`,
+    };
+}
+
 @Injectable()
 export class RescheduleService {
-    constructor(private readonly prisma: PrismaService) { }
+    private readonly logger = new Logger(RescheduleService.name);
+
+    constructor(
+        private readonly prisma: PrismaService,
+        @Inject(NotificationsService)
+        private readonly notificationsService: NotificationsService,
+    ) { }
+
+    /**
+     * Fetches expert_fcm_token from public.user_masters via raw SQL (not in schema.prisma).
+     * Never throws so notification lookups cannot affect the reschedule flow.
+     */
+    private async fetchExpertFcmToken(
+        client: PrismaService | Prisma.TransactionClient,
+        expertId: string | null | undefined,
+    ): Promise<string> {
+        const id = (expertId ?? "").trim();
+        if (!id) return "";
+        try {
+            const rows = await client.$queryRaw<{ expert_fcm_token: string | null }[]>`
+                SELECT expert_fcm_token
+                FROM public.user_masters
+                WHERE expert_id = ${id}
+                LIMIT 1`;
+            return (rows[0]?.expert_fcm_token ?? "").trim();
+        } catch (err) {
+            const reason = err instanceof Error ? err.message : "Lookup failed";
+            this.logger.warn(`Failed to fetch expert_fcm_token for expert_id=${id}: ${reason}`);
+            return "";
+        }
+    }
 
     async reschedule(input: Input) {
         const { bookingId, expertId, societyId, start } = input;
         if (start <= new Date()) throw new BadRequestException("reschedule_at must be in the future");
 
-        return this.prisma.$transaction(
+        const txOutcome = await this.prisma.$transaction(
             async (tx) => {
                 await tx.$queryRaw`SELECT 1 FROM nest_bookings WHERE booking_id = ${bookingId}::uuid FOR UPDATE`;
 
@@ -117,7 +169,11 @@ export class RescheduleService {
                     throw new ConflictException("No expert available at this time");
 
                 const chosen = free[0];
+                const oldExpertId = (booking.expert_id ?? "").trim();
                 const expertChanged = chosen !== booking.expert_id;
+
+                // Capture old expert's FCM token BEFORE updating the assignment
+                const oldExpertFcmToken = await this.fetchExpertFcmToken(tx, oldExpertId);
 
                 // Name and photo only (not used to decide availability)
                 const [expert] = expertChanged
@@ -145,15 +201,90 @@ export class RescheduleService {
                 });
 
                 return {
-                    booking_id: updated.booking_id,
-                    reschedule_at: updated.rescheduled_at,
-                    expert_id: updated.expert_id,
-                    expert_name: updated.expert_name,
-                    expert_photo: updated.expert_photo,
-                    expert_changed: expertChanged,
+                    response: {
+                        booking_id: updated.booking_id,
+                        reschedule_at: updated.rescheduled_at,
+                        expert_id: updated.expert_id,
+                        expert_name: updated.expert_name,
+                        expert_photo: updated.expert_photo,
+                        expert_changed: expertChanged,
+                    },
+                    notification: {
+                        bookingId: updated.booking_id,
+                        oldExpertId,
+                        newExpertId: (updated.expert_id ?? chosen ?? "").trim(),
+                        oldExpertFcmToken,
+                        expertChanged,
+                        rescheduledAt: updated.rescheduled_at ?? start,
+                    },
                 };
             },
             { timeout: 15000 },
         );
+
+        // Send FCM notifications strictly AFTER the reschedule transaction has committed.
+        // Any missing token or Firebase failure is logged and never fails/rolls back the reschedule.
+        try {
+            const { bookingDate, bookingTime } = formatIstDateTime(txOutcome.notification.rescheduledAt);
+            const {
+                bookingId: notifiedBookingId,
+                oldExpertId,
+                newExpertId,
+                oldExpertFcmToken,
+                expertChanged,
+            } = txOutcome.notification;
+
+            if (!expertChanged) {
+                if (oldExpertId && oldExpertFcmToken) {
+                    await this.notificationsService.sendToToken({
+                        token: oldExpertFcmToken,
+                        title: "Booking Rescheduled",
+                        body: `Your booking has been rescheduled to ${bookingDate} at ${bookingTime}. Please check your updated schedule.`,
+                        data: {
+                            type: "BOOKING_RESCHEDULED",
+                            booking_id: notifiedBookingId,
+                            expert_id: oldExpertId,
+                            booking_date: bookingDate,
+                            booking_time: bookingTime,
+                        },
+                    });
+                }
+            } else {
+                const newExpertFcmToken = await this.fetchExpertFcmToken(this.prisma, newExpertId);
+
+                if (oldExpertId && oldExpertFcmToken) {
+                    await this.notificationsService.sendToToken({
+                        token: oldExpertFcmToken,
+                        title: "Booking Reassigned",
+                        body: "Your previously assigned booking has been reassigned to another expert due to a scheduling conflict.",
+                        data: {
+                            type: "BOOKING_REASSIGNED",
+                            booking_id: notifiedBookingId,
+                            expert_id: oldExpertId,
+                        },
+                    });
+                }
+
+                if (newExpertId && newExpertFcmToken && newExpertId !== oldExpertId) {
+                    await this.notificationsService.sendToToken({
+                        token: newExpertFcmToken,
+                        title: "New Booking Assigned",
+                        body: `You have received a new booking for ${bookingDate} at ${bookingTime}. Please check your schedule.`,
+                        data: {
+                            type: "NEW_BOOKING_ASSIGNED",
+                            booking_id: notifiedBookingId,
+                            expert_id: newExpertId,
+                            booking_date: bookingDate,
+                            booking_time: bookingTime,
+                        },
+                    });
+                }
+            }
+        } catch (err) {
+            const reason = err instanceof Error ? err.message : "Notification error";
+            this.logger.warn(`Post-reschedule FCM dispatch failed for booking=${bookingId}: ${reason}`);
+        }
+
+        return txOutcome.response;
     }
 }

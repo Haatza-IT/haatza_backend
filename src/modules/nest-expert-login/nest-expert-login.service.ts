@@ -6,10 +6,14 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import * as crypto from 'crypto';
+import type { Response } from 'express';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { verifyPassword } from '../../common/utils/password.util';
+import { setRefreshTokenCookie } from '../../common/utils/cookie.util';
 import { TtlCache } from '../../common/utils/ttl-cache';
+import { AuthService } from '../auth/auth.service';
+import type { ClientAuditContext } from '../auth/auth.types';
 import type {
   CheckExpertStatusQueryDto,
   ExpertLoginEmailDto,
@@ -57,6 +61,8 @@ export class NestExpertLoginService {
   constructor(
     @Inject(PrismaService)
     private readonly prisma: PrismaService,
+    @Inject(AuthService)
+    private readonly authService: AuthService,
   ) { }
 
   private throwInvalidCredentials(): never {
@@ -108,7 +114,11 @@ export class NestExpertLoginService {
   /**
    * Authenticates a NEST expert via email and password against user_masters.
    */
-  async expertLoginEmail(dto: ExpertLoginEmailDto): Promise<ExpertLoginResponse> {
+  async expertLoginEmail(
+    dto: ExpertLoginEmailDto,
+    context?: ClientAuditContext,
+    res?: Response,
+  ): Promise<ExpertLoginResponse> {
     const rows = await this.prisma.$queryRaw<UserExpertLoginRow[]>(Prisma.sql`
       SELECT
         "userId",
@@ -143,6 +153,16 @@ export class NestExpertLoginService {
         WHERE "userId" = ${user.userId}
       `);
       currentFcmToken = dto.fcm_token;
+    }
+
+    // Create session using existing global AuthService (keeps role: 'member' JWT payload untouched)
+    const session = await this.authService.createSession(user.userId, user.email, context);
+    if (res && typeof res.cookie === 'function') {
+      setRefreshTokenCookie(res, session.refreshToken);
+    }
+    if (res && typeof res.setHeader === 'function') {
+      res.setHeader('x-access-token', session.accessToken);
+      res.setHeader('Authorization', `Bearer ${session.accessToken}`);
     }
 
     return {
@@ -221,7 +241,11 @@ export class NestExpertLoginService {
    * Verifies a NEST expert's OTP against otp_storage and validates the expert record in user_masters.
    * user_id and expert_id are looked up from user_masters by phone number (not supplied by the client).
    */
-  async expertVerifyOtp(dto: ExpertVerifyOtpDto): Promise<ExpertVerifyOtpResponse> {
+  async expertVerifyOtp(
+    dto: ExpertVerifyOtpDto,
+    context?: ClientAuditContext,
+    res?: Response,
+  ): Promise<ExpertVerifyOtpResponse> {
     const purpose = dto.purpose || 'login';
     if (purpose.trim().toLowerCase().startsWith('booking:')) {
       throw new BadRequestException({
@@ -357,6 +381,16 @@ export class NestExpertLoginService {
         message: NEST_EXPERT_LOGIN_MESSAGES.OTP_ALREADY_USED,
         errors: [],
       });
+    }
+
+    // Create session using existing global AuthService (keeps role: 'member' JWT payload untouched)
+    const session = await this.authService.createSession(user.userId, user.email, context);
+    if (res && typeof res.cookie === 'function') {
+      setRefreshTokenCookie(res, session.refreshToken);
+    }
+    if (res && typeof res.setHeader === 'function') {
+      res.setHeader('x-access-token', session.accessToken);
+      res.setHeader('Authorization', `Bearer ${session.accessToken}`);
     }
 
     return {

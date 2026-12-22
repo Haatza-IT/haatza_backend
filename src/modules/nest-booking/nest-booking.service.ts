@@ -51,7 +51,7 @@ const MIN_LEAD_MIN = (() => {
  * Bookings with completed_time set remain in the buffer window for any status_label
  * not in NON_BUFFER_STATUSES.
  */
-const BLOCKING_STATUSES: string[] = ['assigned', 'ongoing', 'reschedule'];
+const BLOCKING_STATUSES: string[] = ['assigned', 'ongoing', 'reschedule', 'rescheduled'];
 
 const NON_BUFFER_STATUSES: string[] = [
   'cancelled',
@@ -83,6 +83,7 @@ const COMPLETED_OR_CONFIRMED_STATUSES: string[] = [
   'assigned',
   'ongoing',
   'reschedule',
+  'rescheduled',
   'completed',
   'confirmed',
   'true',

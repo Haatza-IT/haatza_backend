@@ -7,8 +7,12 @@ import {
   Inject,
   Post,
   Query,
+  Req,
+  Res,
 } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import type { ClientAuditContext } from '../auth/auth.types';
 import { NestExpertLoginService } from './nest-expert-login.service';
 import {
   checkExpertStatusQuerySchema,
@@ -31,17 +35,38 @@ export class NestExpertLoginController {
     private readonly nestExpertLoginService: NestExpertLoginService,
   ) {}
 
+  private extractAuditContext(req: Request): ClientAuditContext {
+    const forwarded = req.headers['x-forwarded-for'];
+    const ip =
+      (typeof forwarded === 'string'
+        ? forwarded.split(',')[0].trim()
+        : Array.isArray(forwarded)
+          ? forwarded[0]
+          : req.ip) || 'unknown';
+    const userAgent = (req.headers['user-agent'] as string) || 'unknown';
+    const location =
+      (req.headers['x-client-location'] as string) ||
+      (req.headers['cf-ipcountry'] as string) ||
+      (req.headers['x-app-location'] as string) ||
+      undefined;
+    return { ip, userAgent, location };
+  }
+
   /**
    * POST /expert_login_email
    * Authenticates a NEST expert using email and password.
+   * Issues access token headers and refreshToken HttpOnly cookie via AuthService.
    */
   @Post('expert_login_email')
   @HttpCode(HttpStatus.OK)
   async expertLoginEmail(
     @Body(new ZodValidationPipe(expertLoginEmailSchema))
     dto: ExpertLoginEmailDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<ExpertLoginResponse> {
-    return this.nestExpertLoginService.expertLoginEmail(dto);
+    const auditContext = this.extractAuditContext(req);
+    return this.nestExpertLoginService.expertLoginEmail(dto, auditContext, res);
   }
 
   /**
@@ -60,13 +85,17 @@ export class NestExpertLoginController {
   /**
    * POST /expert_verify_otp (also accepts /expertverifyotp)
    * Verifies a NEST expert's OTP against otp_storage and validates expert details in user_masters.
+   * Issues access token headers and refreshToken HttpOnly cookie via AuthService.
    */
   @Post(['expert_verify_otp', 'expertverifyotp'])
   @HttpCode(HttpStatus.OK)
   async expertVerifyOtp(
     @Body(new ZodValidationPipe(expertVerifyOtpSchema))
     dto: ExpertVerifyOtpDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<ExpertVerifyOtpResponse> {
-    return this.nestExpertLoginService.expertVerifyOtp(dto);
+    const auditContext = this.extractAuditContext(req);
+    return this.nestExpertLoginService.expertVerifyOtp(dto, auditContext, res);
   }
 }
