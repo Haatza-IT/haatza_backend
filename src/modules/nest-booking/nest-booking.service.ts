@@ -1250,7 +1250,7 @@ export class NestBookingService {
           ${dbExpertId},
           ${dto.user_address},
           ${resolvedLocality},
-          ${startedTimeIso}::timestamptz,
+          NULL,
           (${dto.duration}::int * interval '1 minute'),
           ${dto.user_name},
           ${dto.booking_type},
@@ -2008,7 +2008,7 @@ export class NestBookingService {
                COALESCE(pass_updated, false)                                                  AS "passUpdated",
                coupon_code                                                                    AS "couponCode",
                payment_method                                                                 AS "paymentMethod",
-               started_time                                                                   AS "startedTime",
+               requested_at                                                                   AS "startedTime",
                (EXTRACT(EPOCH FROM duration) / 60)::int                                       AS "durationMin",
                to_char(booking_date, 'YYYY-MM-DD')                                            AS "bookingDate",
                to_char(booking_time, 'HH24:MI')                                               AS "bookingTime"
@@ -2551,7 +2551,7 @@ export class NestBookingService {
         UPDATE nest_bookings
         SET booking_date = ${dateTrim}::date,
             booking_time = ${normalizedTime}::time,
-            started_time = ${startedTimeIso}::timestamptz,
+            requested_at = ${startedTimeIso}::timestamptz,
             reschedule = true,
             rescheduled_at = NOW(),
             status = ${reschedStatus.status},
@@ -2560,12 +2560,12 @@ export class NestBookingService {
             updated_by = ${input.actor},
             updated_at = NOW()
         WHERE booking_id = ${current.bookingId}::uuid
-        RETURNING booking_id::text                   AS booking_id,
+                RETURNING booking_id::text                   AS booking_id,
                   status,
                   status_label,
                   to_char(booking_date, 'YYYY-MM-DD') AS booking_date,
                   to_char(booking_time, 'HH24:MI:SS') AS booking_time,
-                  started_time,
+                  requested_at AS started_time,
                   COALESCE(expert_id, '')             AS expert_id
       `);
 
@@ -2693,7 +2693,7 @@ export class NestBookingService {
         FROM nest_bookings b
         WHERE b.booking_id <> ${args.bookingId}::uuid
           AND b.expert_id = ANY(${candidateIds}::text[])
-          AND b.started_time IS NOT NULL
+          AND b.requested_at IS NOT NULL
           AND (
             (
               b.completed_time IS NULL
@@ -2704,11 +2704,11 @@ export class NestBookingService {
               AND lower(trim(COALESCE(b.status_label, ''))) <> ALL(${NON_BUFFER_STATUSES}::text[])
             )
           )
-          AND b.started_time < (${slotEnd}::timestamptz + interval '5 minutes')
+                    AND b.requested_at < (${slotEnd}::timestamptz + interval '5 minutes')
           AND (
             COALESCE(
               b.completed_time,
-              b.started_time + COALESCE(b.duration, interval '0') + COALESCE(b.extended_duration, interval '0')
+              b.requested_at + COALESCE(b.duration, interval '0') + COALESCE(b.extended_duration, interval '0')
             ) + interval '5 minutes'
           ) > ${args.startedTime}::timestamptz
       `),
@@ -2883,18 +2883,18 @@ export class NestBookingService {
       // Uses BLOCKING_STATUSES only: 'booked' rows have no expert, so they never block a named expert here.
       queryRaw<BookingRow[]>(Prisma.sql`
         SELECT b.expert_id AS "expertId",
-               floor(extract(epoch FROM (b.started_time AT TIME ZONE 'Asia/Kolkata')) / 60)::int AS "startMin",
+               floor(extract(epoch FROM (b.requested_at AT TIME ZONE 'Asia/Kolkata')) / 60)::int AS "startMin",
                floor(extract(epoch FROM (
                  COALESCE(
                    b.completed_time,
-                   b.started_time + COALESCE(b.duration, interval '0') + COALESCE(b.extended_duration, interval '0')
+                   b.requested_at + COALESCE(b.duration, interval '0') + COALESCE(b.extended_duration, interval '0')
                  ) AT TIME ZONE 'Asia/Kolkata'
                )) / 60)::int AS "endMin"
         FROM nest_bookings b
         WHERE b.expert_id IS NOT NULL
           AND b.expert_id <> ''
           AND b.expert_id = ANY(${expertIds}::text[])
-          AND b.started_time IS NOT NULL
+          AND b.requested_at IS NOT NULL
           ${excludeClause}
           AND (
             (
@@ -2906,23 +2906,23 @@ export class NestBookingService {
               AND lower(trim(COALESCE(b.status_label, ''))) <> ALL(${NON_BUFFER_STATUSES}::text[])
             )
           )
-          AND (b.started_time AT TIME ZONE 'Asia/Kolkata') >= ${fromDate}::date - interval '1 day'
-          AND (b.started_time AT TIME ZONE 'Asia/Kolkata') <  ${toDate}::date + interval '2 days'
+          AND (b.requested_at AT TIME ZONE 'Asia/Kolkata') >= ${fromDate}::date - interval '1 day'
+          AND (b.requested_at AT TIME ZONE 'Asia/Kolkata') <  ${toDate}::date + interval '2 days'
       `),
       // Unassigned active bookings (expert_id IS NULL) consume society-level expert capacity.
       // Uses UNASSIGNED_DEMAND_STATUSES = blocking statuses + 'booked' (paid, waiting for an expert).
       queryRaw<{ startMin: number; endMin: number }[]>(Prisma.sql`
-        SELECT floor(extract(epoch FROM (b.started_time AT TIME ZONE 'Asia/Kolkata')) / 60)::int AS "startMin",
+        SELECT floor(extract(epoch FROM (b.requested_at AT TIME ZONE 'Asia/Kolkata')) / 60)::int AS "startMin",
                floor(extract(epoch FROM (
                  COALESCE(
                    b.completed_time,
-                   b.started_time + COALESCE(b.duration, interval '0') + COALESCE(b.extended_duration, interval '0')
+                   b.requested_at + COALESCE(b.duration, interval '0') + COALESCE(b.extended_duration, interval '0')
                  ) AT TIME ZONE 'Asia/Kolkata'
                )) / 60)::int AS "endMin"
         FROM nest_bookings b
         WHERE b.society_id = ${societyId}::bigint
           AND (b.expert_id IS NULL OR trim(b.expert_id) = '')
-          AND b.started_time IS NOT NULL
+          AND b.requested_at IS NOT NULL
           ${excludeClause}
           AND (
             (
@@ -2935,8 +2935,8 @@ export class NestBookingService {
             )
             ${pendingHoldClause}
           )
-          AND (b.started_time AT TIME ZONE 'Asia/Kolkata') >= ${fromDate}::date - interval '1 day'
-          AND (b.started_time AT TIME ZONE 'Asia/Kolkata') <  ${toDate}::date + interval '2 days'
+          AND (b.requested_at AT TIME ZONE 'Asia/Kolkata') >= ${fromDate}::date - interval '1 day'
+          AND (b.requested_at AT TIME ZONE 'Asia/Kolkata') <  ${toDate}::date + interval '2 days'
       `),
     ]);
 
