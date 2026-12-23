@@ -1102,43 +1102,10 @@ export class NestBookingService {
         Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${societyDateLockKey}, 0))`,
       );
 
-      // Pass bookings: NO time window. The same user + society + date + time + pass booking
-      // always returns the existing non-cancelled booking, so a retry never deducts a second visit.
+      // Pass bookings: always save a new booking.
+      // Normal bookings: reuse an unpaid booking from the last 15 minutes.
       const existingRows = dto.is_pass_booking
-        ? await tx.$queryRaw<{
-          bookingId: string;
-          societyId: string;
-          passId: string;
-          nestPassBookingId: string;
-          expertId: string;
-          expertName: string;
-          expertPhoto: string;
-          totalAmount: number;
-          razorpayOrderId: string | null;
-        }[]>(Prisma.sql`
-            SELECT booking_id::text                   AS "bookingId",
-                   society_id::text                   AS "societyId",
-                   COALESCE(pass_id, '')              AS "passId",
-                   COALESCE(nest_pass_booking_id, '') AS "nestPassBookingId",
-                   COALESCE(expert_id, '')            AS "expertId",
-                   COALESCE(expert_name, '')          AS "expertName",
-                   COALESCE(expert_photo, '')         AS "expertPhoto",
-                   total_amount::float8               AS "totalAmount",
-                   razorpay_order_id                  AS "razorpayOrderId"
-            FROM nest_bookings
-            WHERE user_id = ${authUserId}
-              AND society_id = ${dto.society_id}::bigint
-              AND booking_date = ${dto.booking_date}::date
-              AND booking_time = ${normalizedTime}::time
-              AND is_pass_booking = true
-              AND nest_pass_booking_id = ${dto.nest_pass_booking_id!}
-              AND (
-                (status = false AND lower(COALESCE(status_label, '')) = ANY(${PENDING_PAYMENT_STATUSES}::text[]))
-                OR (status = true AND lower(COALESCE(status_label, '')) IN ('booked', 'assigned'))
-              )
-            ORDER BY created_at DESC
-            LIMIT 1
-          `)
+        ? []
         : await tx.$queryRaw<{
           bookingId: string;
           societyId: string;
