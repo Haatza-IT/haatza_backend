@@ -1131,6 +1131,7 @@ export class NestBookingService {
               AND society_id = ${dto.society_id}::bigint
               AND booking_date = ${dto.booking_date}::date
               AND booking_time = ${normalizedTime}::time
+              AND duration = (${dto.duration}::int * interval '1 minute')   
               AND status = false
               AND lower(COALESCE(status_label, '')) = ANY(${PENDING_PAYMENT_STATUSES}::text[])
               AND created_at >= NOW() - interval '15 minutes'

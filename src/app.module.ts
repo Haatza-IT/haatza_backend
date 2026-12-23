@@ -41,6 +41,8 @@ import { ExpertJobListDetailsModule } from './modules/expertjoblistdetails/exper
 import { SellerDashboardModule } from './modules/sellerdashboard/sellerdashboard.module';
 import { RescheduleModule } from './modules/nest-expert-reschedule/reschedule.module';
 import { TipsModule } from './modules/tips/tips.module';
+import { WalletPaymentModule } from './modules/wallet-payment/wallet-payment.module';
+import { CheckUserWalletModule } from './modules/checkuserwallet/checkuserwallet.module';
 
 @Module({
   imports: [
@@ -92,7 +94,9 @@ import { TipsModule } from './modules/tips/tips.module';
     ExpertJobListDetailsModule,
     SellerDashboardModule,
     RescheduleModule,
-    TipsModule
+    TipsModule,
+    WalletPaymentModule,
+    CheckUserWalletModule
   ],
   providers: [
     {
