@@ -43,6 +43,8 @@ import { RescheduleModule } from './modules/nest-expert-reschedule/reschedule.mo
 import { TipsModule } from './modules/tips/tips.module';
 import { WalletPaymentModule } from './modules/wallet-payment/wallet-payment.module';
 import { CheckUserWalletModule } from './modules/checkuserwallet/checkuserwallet.module';
+import { NotificationJobsModule } from './modules/notification-jobs/notification-jobs.module';
+import { NestExpertStartTravelModule } from './modules/nest-expert-start-travel/nest-expert-start-travel.module';
 
 @Module({
   imports: [
@@ -96,7 +98,9 @@ import { CheckUserWalletModule } from './modules/checkuserwallet/checkuserwallet
     RescheduleModule,
     TipsModule,
     WalletPaymentModule,
-    CheckUserWalletModule
+    CheckUserWalletModule,
+    NotificationJobsModule,
+    NestExpertStartTravelModule,
   ],
   providers: [
     {

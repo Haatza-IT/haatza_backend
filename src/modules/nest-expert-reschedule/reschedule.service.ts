@@ -160,7 +160,7 @@ export class RescheduleService {
             AND booking_id <> ${bookingId}::uuid
             AND (expert_id IS NULL OR trim(expert_id) = '')
             AND completed_time IS NULL
-            AND lower(trim(COALESCE(status_label, ''))) IN ('booked', 'assigned', 'ongoing', 'rescheduled', 'schedule', 'reschedule')
+            AND lower(trim(COALESCE(status_label, ''))) IN ('booked', 'assigned', 'ongoing', 'rescheduled', 'schedule', 'reschedule', 'on the way', 'arrived')
             AND requested_at < ${slot.end}::timestamptz + interval '5 minutes'
             AND requested_at + COALESCE(duration, interval '0') + COALESCE(extended_duration, interval '0')
                 + interval '5 minutes' > ${slot.start}::timestamptz`;

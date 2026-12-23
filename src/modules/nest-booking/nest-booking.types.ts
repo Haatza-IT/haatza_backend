@@ -22,6 +22,8 @@ export const BOOKING_STATUS_BOOLEAN_MAP = {
   reschedule: true,
   assigned: true,
   booked: true,
+  'on the way': true,
+  arrived: true,
   cancelled: false,
   'pending payment': false,
   completed: false,

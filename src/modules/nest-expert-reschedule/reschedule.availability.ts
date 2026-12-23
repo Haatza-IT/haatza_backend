@@ -47,7 +47,7 @@ export async function isExpertFree(
       AND booking_id <> ${bookingId}::uuid
       AND (
         (completed_time IS NULL
-          AND lower(trim(COALESCE(status_label, ''))) IN ('assigned', 'ongoing', 'rescheduled', 'schedule', 'reschedule'))
+          AND lower(trim(COALESCE(status_label, ''))) IN ('assigned', 'ongoing', 'rescheduled', 'schedule', 'reschedule', 'on the way', 'arrived'))
         OR (completed_time IS NOT NULL
           AND lower(trim(COALESCE(status_label, ''))) NOT IN ('cancelled', 'failed', 'pending payment', 'booked'))
       )

@@ -1187,6 +1187,8 @@ tips_payment_id        String?  @unique(map: "uq_nest_bookings_tips_payment_id",
     user_address_id        String?                  @db.Uuid
     table_id               String                   @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
     expert_masters         expert_masters?          @relation(fields: [expert_id], references: [expert_id], onDelete: NoAction, onUpdate: NoAction)
+    travel_started_at      DateTime?                @db.Timestamptz(6)
+arrived_at             DateTime?                @db.Timestamptz(6)
   }
 
   /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
