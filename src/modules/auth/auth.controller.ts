@@ -121,7 +121,7 @@ export class AuthController {
   /**
    * Customer / HAATZA Shopping / NEST Customer refresh endpoint.
    * Refreshes access token using the HttpOnly refresh token cookie (or x-refresh-token header).
-   * Enforces fixed 7-day session lifetime from original login and records device & location context.
+   * Enforces sliding 180-day refresh-token expiry (each successful refresh extends expiry by 180 days) and records device & location context.
    */
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
@@ -142,12 +142,12 @@ export class AuthController {
       'customer',
     );
 
-    // Set rotated refresh token in HttpOnly cookie with remaining session lifetime (never extends 7-day deadline)
-    const remainingMs =
+    // Set rotated refresh token in HttpOnly cookie with fresh 180-day sliding lifetime
+    const maxAgeMs =
       session.refreshTokenExpiresIn !== undefined
         ? Math.max(0, session.refreshTokenExpiresIn * 1000)
         : undefined;
-    setRefreshTokenCookie(res, session.refreshToken, remainingMs, CUSTOMER_REFRESH_COOKIE);
+    setRefreshTokenCookie(res, session.refreshToken, maxAgeMs, CUSTOMER_REFRESH_COOKIE);
 
     // Provide access token in standard headers
     res.setHeader('x-access-token', session.accessToken);

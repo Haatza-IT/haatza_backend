@@ -166,7 +166,7 @@ export class MemberAuthService {
   }
 
   /**
-   * Sets the HTTP-only refresh token cookie using the shared cookie utility (fixed 7-day session).
+   * Sets the HTTP-only refresh token cookie using the shared cookie utility (sliding 180-day expiry).
    */
   private setRefreshCookie(res: Response | undefined, refreshToken: string): void {
     if (!res || typeof res.cookie !== 'function') return;

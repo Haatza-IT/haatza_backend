@@ -18,7 +18,7 @@ const SCOPE_PREFIX_MAP: Record<AuthSessionScope, string> = {
 @Injectable()
 export class AuthService {
   private readonly ACCESS_TOKEN_TTL_SECONDS = 900; // 15 minutes
-  private readonly REFRESH_TOKEN_TTL_SECONDS = REFRESH_TOKEN_TTL_SECONDS; // 7 days (604800 seconds)
+  private readonly REFRESH_TOKEN_TTL_SECONDS = REFRESH_TOKEN_TTL_SECONDS; // 180 days (15552000 seconds)
 
   constructor(
     @Inject(PrismaService)
@@ -227,7 +227,7 @@ export class AuthService {
 
   /**
    * Creates an active token session (Access Token + Hashed Refresh Token in DB).
-   * Fixed 7-day maximum lifetime (604800 seconds) from original login with audit tracking.
+   * Sliding 180-day lifetime (15552000 seconds) from login with audit tracking.
    */
   async createSession(
     userId: string,
@@ -267,7 +267,7 @@ export class AuthService {
    * Refreshes a session by rotating the refresh token and generating a fresh access token.
    * Enforces:
    * - Strict app-scope isolation (`customer` / `expert` / `seller`)
-   * - Fixed 7-day session expiration from original login (rotation never extends expiresAt)
+   * - Sliding 180-day expiration (every successful refresh sets expiresAt = now + 180 days)
    * - Current DB authorization checks (status, isNestExpert/expertId, isSeller/sellerId)
    * - Atomic rotation preventing concurrent double-minting
    */
@@ -341,12 +341,11 @@ export class AuthService {
       });
     }
 
-    // Check expiration (Fixed 7-day session limit from original login)
-    const remainingMs = tokenRecord.expiresAt.getTime() - Date.now();
-    if (remainingMs <= 0) {
+    // Check expiration (Sliding 180-day inactivity timeout)
+    if (tokenRecord.expiresAt.getTime() <= Date.now()) {
       throw new UnauthorizedException({
         success: false,
-        message: 'Refresh token has expired (7-day session limit). Please log in again.',
+        message: 'Refresh token has expired (180-day inactivity limit). Please log in again.',
         errors: [],
       });
     }
@@ -421,8 +420,8 @@ export class AuthService {
     const refreshAuditInfo = this.formatAuditInfo(tokenRecord.user.email, context);
     const newRawRefreshToken = this.generateSecureRandomToken();
     const newTokenHash = this.hashToken(newRawRefreshToken);
-    const newExpiresAt = tokenRecord.expiresAt;
-    const remainingSeconds = Math.floor(remainingMs / 1000);
+    // Sliding expiration: extend refresh token expiry to 180 days from current refresh time
+    const newExpiresAt = new Date(Date.now() + this.REFRESH_TOKEN_TTL_SECONDS * 1000);
     const scopedRotatedCreatedBy = this.buildScopedAudit(
       expectedScope,
       `Rotated from ${tokenRecord.id.slice(0, 8)} | ${refreshAuditInfo}`,
@@ -448,7 +447,7 @@ export class AuthService {
       });
     }
 
-    // 2. Generate new token row preserving the original session's fixed expiresAt and app scope
+    // 2. Generate new token row with fresh 180-day sliding expiresAt and preserved app scope
     await this.prisma.refreshToken.create({
       data: {
         userId: tokenRecord.userId,
@@ -466,7 +465,7 @@ export class AuthService {
       accessToken: newAccessToken,
       refreshToken: newRawRefreshToken,
       expiresIn: this.ACCESS_TOKEN_TTL_SECONDS,
-      refreshTokenExpiresIn: remainingSeconds,
+      refreshTokenExpiresIn: this.REFRESH_TOKEN_TTL_SECONDS,
     };
   }
 

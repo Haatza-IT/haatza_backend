@@ -1,7 +1,7 @@
 import type { Response } from 'express';
 
-export const REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days (604,800 seconds)
-export const REFRESH_TOKEN_TTL_MS = REFRESH_TOKEN_TTL_SECONDS * 1000; // 7 days in ms (604,800,000 ms)
+export const REFRESH_TOKEN_TTL_SECONDS = 180 * 24 * 60 * 60; // 180 days (15,552,000 seconds)
+export const REFRESH_TOKEN_TTL_MS = REFRESH_TOKEN_TTL_SECONDS * 1000; // 180 days in ms (15,552,000,000 ms)
 
 export const CUSTOMER_REFRESH_COOKIE = 'refreshToken';
 export const EXPERT_REFRESH_COOKIE = 'expertRefreshToken';
@@ -59,7 +59,7 @@ function resolveCookieOptions(): { sameSite: 'strict' | 'lax' | 'none'; secure: 
 
 /**
  * Sets HttpOnly, Secure, SameSite refresh token cookie.
- * Defaults to 7 days on login; pass remaining maxAgeMs on token rotation.
+ * Defaults to 180 days (sliding expiration resets maxAgeMs to 180 days on each successful refresh).
  * Defaults to the customer `refreshToken` cookie; pass app-specific name for expert/seller isolation.
  */
 export function setRefreshTokenCookie(
