@@ -47,7 +47,9 @@ import { NotificationJobsModule } from './modules/notification-jobs/notification
 import { NestExpertStartTravelModule } from './modules/nest-expert-start-travel/nest-expert-start-travel.module';
 import { RedisModule } from './common/redis/redis.module';
 import { ExpertLocationModule } from './modules/expert-location/expert-location.module';
-
+import { ArrivedModule } from './modules/arrived/arrived.module';
+import { StartServiceModule } from './modules/start-service/start-service.module';
+import { CompleteModule } from './modules/complete/complete.module';
 
 
 @Module({
@@ -106,7 +108,10 @@ import { ExpertLocationModule } from './modules/expert-location/expert-location.
     NotificationJobsModule,
     NestExpertStartTravelModule,
     RedisModule,
-    ExpertLocationModule
+    ExpertLocationModule,
+    ArrivedModule,
+    StartServiceModule,
+    CompleteModule
   ],
   providers: [
     {
