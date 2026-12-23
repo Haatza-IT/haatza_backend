@@ -45,6 +45,10 @@ import { WalletPaymentModule } from './modules/wallet-payment/wallet-payment.mod
 import { CheckUserWalletModule } from './modules/checkuserwallet/checkuserwallet.module';
 import { NotificationJobsModule } from './modules/notification-jobs/notification-jobs.module';
 import { NestExpertStartTravelModule } from './modules/nest-expert-start-travel/nest-expert-start-travel.module';
+import { RedisModule } from './common/redis/redis.module';
+import { ExpertLocationModule } from './modules/expert-location/expert-location.module';
+
+
 
 @Module({
   imports: [
@@ -101,6 +105,8 @@ import { NestExpertStartTravelModule } from './modules/nest-expert-start-travel/
     CheckUserWalletModule,
     NotificationJobsModule,
     NestExpertStartTravelModule,
+    RedisModule,
+    ExpertLocationModule
   ],
   providers: [
     {
