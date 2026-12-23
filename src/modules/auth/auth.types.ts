@@ -1,3 +1,5 @@
+export type AuthSessionScope = 'customer' | 'expert' | 'seller';
+
 export interface ClientAuditContext {
   ip?: string;
   userAgent?: string;
@@ -23,6 +25,7 @@ export interface RefreshResponseData {
   accessToken: string;
   tokenType: string;
   expiresIn: number;
+  refreshToken?: string;
   refreshTokenExpiresIn?: number;
 }
 

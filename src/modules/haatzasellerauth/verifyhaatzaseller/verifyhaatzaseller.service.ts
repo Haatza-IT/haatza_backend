@@ -9,7 +9,10 @@ import * as crypto from 'crypto';
 import type { Response } from 'express';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../database/prisma.service';
-import { setRefreshTokenCookie } from '../../../common/utils/cookie.util';
+import {
+  SELLER_REFRESH_COOKIE,
+  setRefreshTokenCookie,
+} from '../../../common/utils/cookie.util';
 import { AuthService } from '../../auth/auth.service';
 import type { ClientAuditContext } from '../../auth/auth.types';
 import type { VerifyHaatzaSellerOtpDto } from './verifyhaatzaseller.schema';
@@ -334,14 +337,20 @@ export class VerifyHaatzaSellerService {
       });
     }
 
-    // Create session using existing global AuthService (keeps role: 'member' JWT payload untouched)
-    const session = await this.authService.createSession(seller.userId, seller.email, context);
+    // Create seller-scoped session using existing global AuthService (keeps role: 'member' JWT payload untouched)
+    const session = await this.authService.createSession(
+      seller.userId,
+      seller.email,
+      context,
+      'seller',
+    );
     if (res && typeof res.cookie === 'function') {
-      setRefreshTokenCookie(res, session.refreshToken);
+      setRefreshTokenCookie(res, session.refreshToken, undefined, SELLER_REFRESH_COOKIE);
     }
     if (res && typeof res.setHeader === 'function') {
       res.setHeader('x-access-token', session.accessToken);
       res.setHeader('Authorization', `Bearer ${session.accessToken}`);
+      res.setHeader('x-refresh-token', session.refreshToken);
     }
 
     return {

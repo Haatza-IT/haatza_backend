@@ -10,7 +10,10 @@ import type { Response } from 'express';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { verifyPassword } from '../../common/utils/password.util';
-import { setRefreshTokenCookie } from '../../common/utils/cookie.util';
+import {
+  EXPERT_REFRESH_COOKIE,
+  setRefreshTokenCookie,
+} from '../../common/utils/cookie.util';
 import { TtlCache } from '../../common/utils/ttl-cache';
 import { AuthService } from '../auth/auth.service';
 import type { ClientAuditContext } from '../auth/auth.types';
@@ -155,14 +158,20 @@ export class NestExpertLoginService {
       currentFcmToken = dto.fcm_token;
     }
 
-    // Create session using existing global AuthService (keeps role: 'member' JWT payload untouched)
-    const session = await this.authService.createSession(user.userId, user.email, context);
+    // Create expert-scoped session using existing global AuthService (keeps role: 'member' JWT payload untouched)
+    const session = await this.authService.createSession(
+      user.userId,
+      user.email,
+      context,
+      'expert',
+    );
     if (res && typeof res.cookie === 'function') {
-      setRefreshTokenCookie(res, session.refreshToken);
+      setRefreshTokenCookie(res, session.refreshToken, undefined, EXPERT_REFRESH_COOKIE);
     }
     if (res && typeof res.setHeader === 'function') {
       res.setHeader('x-access-token', session.accessToken);
       res.setHeader('Authorization', `Bearer ${session.accessToken}`);
+      res.setHeader('x-refresh-token', session.refreshToken);
     }
 
     return {
@@ -383,14 +392,20 @@ export class NestExpertLoginService {
       });
     }
 
-    // Create session using existing global AuthService (keeps role: 'member' JWT payload untouched)
-    const session = await this.authService.createSession(user.userId, user.email, context);
+    // Create expert-scoped session using existing global AuthService (keeps role: 'member' JWT payload untouched)
+    const session = await this.authService.createSession(
+      user.userId,
+      user.email,
+      context,
+      'expert',
+    );
     if (res && typeof res.cookie === 'function') {
-      setRefreshTokenCookie(res, session.refreshToken);
+      setRefreshTokenCookie(res, session.refreshToken, undefined, EXPERT_REFRESH_COOKIE);
     }
     if (res && typeof res.setHeader === 'function') {
       res.setHeader('x-access-token', session.accessToken);
       res.setHeader('Authorization', `Bearer ${session.accessToken}`);
+      res.setHeader('x-refresh-token', session.refreshToken);
     }
 
     return {

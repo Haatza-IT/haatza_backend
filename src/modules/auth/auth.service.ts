@@ -1,8 +1,19 @@
-import { Injectable, UnauthorizedException, Inject } from '@nestjs/common';
+import { Injectable, UnauthorizedException, ForbiddenException, Inject } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { PrismaService } from '../../database/prisma.service';
 import { REFRESH_TOKEN_TTL_SECONDS } from '../../common/utils/cookie.util';
-import type { JwtPayload, TokenSession, ClientAuditContext } from './auth.types';
+import type {
+  AuthSessionScope,
+  JwtPayload,
+  TokenSession,
+  ClientAuditContext,
+} from './auth.types';
+
+const SCOPE_PREFIX_MAP: Record<AuthSessionScope, string> = {
+  customer: '[app:customer]',
+  expert: '[app:expert]',
+  seller: '[app:seller]',
+};
 
 @Injectable()
 export class AuthService {
@@ -170,6 +181,51 @@ export class AuthService {
   }
 
   /**
+   * Prefixes the existing `created_by` audit column with an app scope tag
+   * (`[app:customer]`, `[app:expert]`, `[app:seller]`) for zero-schema-change session isolation.
+   */
+  private buildScopedAudit(scope: AuthSessionScope, audit: string): string {
+    return `${SCOPE_PREFIX_MAP[scope]} ${audit}`;
+  }
+
+  /**
+   * Extracts the application scope from `refresh_tokens.created_by`.
+   * Legacy untagged records created before scope tagging default to `'customer'`.
+   */
+  private extractScopeFromCreatedBy(createdBy?: string | null): AuthSessionScope {
+    if (!createdBy) return 'customer';
+    const trimmed = createdBy.trimStart();
+    if (trimmed.startsWith(SCOPE_PREFIX_MAP.expert)) return 'expert';
+    if (trimmed.startsWith(SCOPE_PREFIX_MAP.seller)) return 'seller';
+    return 'customer';
+  }
+
+  /**
+   * Builds a Prisma `where` filter matching only refresh tokens belonging to `scope`.
+   * Used by reuse detection so a compromised token in one app never revokes other apps' sessions.
+   */
+  private buildScopeWhereFilter(scope: AuthSessionScope) {
+    if (scope === 'expert') {
+      return { createdBy: { startsWith: SCOPE_PREFIX_MAP.expert } };
+    }
+    if (scope === 'seller') {
+      return { createdBy: { startsWith: SCOPE_PREFIX_MAP.seller } };
+    }
+    // Customer matches `[app:customer]`, NULL, and any legacy untagged non-expert/non-seller rows
+    return {
+      OR: [
+        { createdBy: null },
+        {
+          AND: [
+            { NOT: { createdBy: { startsWith: SCOPE_PREFIX_MAP.expert } } },
+            { NOT: { createdBy: { startsWith: SCOPE_PREFIX_MAP.seller } } },
+          ],
+        },
+      ],
+    };
+  }
+
+  /**
    * Creates an active token session (Access Token + Hashed Refresh Token in DB).
    * Fixed 7-day maximum lifetime (604800 seconds) from original login with audit tracking.
    */
@@ -177,20 +233,22 @@ export class AuthService {
     userId: string,
     email: string,
     context?: ClientAuditContext,
+    scope: AuthSessionScope = 'customer',
   ): Promise<TokenSession> {
     const rawRefreshToken = this.generateSecureRandomToken();
     const tokenHash = this.hashToken(rawRefreshToken);
     const expiresAt = new Date(Date.now() + this.REFRESH_TOKEN_TTL_SECONDS * 1000);
     const auditInfo = this.formatAuditInfo(email, context);
+    const scopedCreatedBy = this.buildScopedAudit(scope, auditInfo);
 
-    // Persist hashed token in PostgreSQL with audit columns
+    // Persist hashed token in PostgreSQL with app-scoped audit column
     await this.prisma.refreshToken.create({
       data: {
         userId,
         tokenHash,
         expiresAt,
         isRevoked: false,
-        createdBy: auditInfo,
+        createdBy: scopedCreatedBy,
         updatedBy: auditInfo,
       },
     });
@@ -207,11 +265,16 @@ export class AuthService {
 
   /**
    * Refreshes a session by rotating the refresh token and generating a fresh access token.
-   * Enforces the fixed 7-day session expiration from original login (rotation never extends expiresAt).
+   * Enforces:
+   * - Strict app-scope isolation (`customer` / `expert` / `seller`)
+   * - Fixed 7-day session expiration from original login (rotation never extends expiresAt)
+   * - Current DB authorization checks (status, isNestExpert/expertId, isSeller/sellerId)
+   * - Atomic rotation preventing concurrent double-minting
    */
   async refreshSession(
     rawRefreshToken: string,
     context?: ClientAuditContext,
+    expectedScope: AuthSessionScope = 'customer',
   ): Promise<TokenSession> {
     if (!rawRefreshToken || typeof rawRefreshToken !== 'string' || rawRefreshToken.trim().length === 0) {
       throw new UnauthorizedException({
@@ -231,6 +294,10 @@ export class AuthService {
             userId: true,
             email: true,
             status: true,
+            isNestExpert: true,
+            expertId: true,
+            isSeller: true,
+            sellerId: true,
           },
         },
       },
@@ -244,11 +311,24 @@ export class AuthService {
       });
     }
 
-    // Token reuse detection: if an already-revoked token is used, invalidate all sessions for security
+    // Strict cross-app isolation check BEFORE reuse detection so a wrong-app token never revokes valid sessions
+    const recordScope = this.extractScopeFromCreatedBy(tokenRecord.createdBy);
+    if (recordScope !== expectedScope) {
+      throw new UnauthorizedException({
+        success: false,
+        message: `Invalid refresh token for ${expectedScope} session`,
+        errors: [],
+      });
+    }
+
+    // Token reuse detection: scoped strictly to this application only (other apps remain logged in)
     if (tokenRecord.isRevoked) {
-      const breachAudit = `Breach detected: Reuse of revoked token | ${this.formatAuditInfo(tokenRecord.user?.email || tokenRecord.userId, context)}`;
+      const breachAudit = `Breach detected: Reuse of revoked ${expectedScope} token | ${this.formatAuditInfo(tokenRecord.user?.email || tokenRecord.userId, context)}`;
       await this.prisma.refreshToken.updateMany({
-        where: { userId: tokenRecord.userId },
+        where: {
+          userId: tokenRecord.userId,
+          ...this.buildScopeWhereFilter(expectedScope),
+        },
         data: {
           isRevoked: true,
           updatedBy: breachAudit,
@@ -271,39 +351,111 @@ export class AuthService {
       });
     }
 
-    // Verify user is active
-    if (!tokenRecord.user || !tokenRecord.user.status) {
+    // Verify user exists and satisfies app-specific authorization rules
+    if (!tokenRecord.user) {
       throw new UnauthorizedException({
         success: false,
-        message: 'User account is deactivated',
+        message: 'User account not found',
         errors: [],
       });
     }
 
-    const refreshAuditInfo = this.formatAuditInfo(tokenRecord.user.email, context);
+    if (expectedScope === 'customer') {
+      if (!tokenRecord.user.status) {
+        throw new UnauthorizedException({
+          success: false,
+          message: 'User account is deactivated',
+          errors: [],
+        });
+      }
+    } else if (expectedScope === 'expert') {
+      if (tokenRecord.user.isNestExpert !== true) {
+        throw new ForbiddenException({
+          success: false,
+          message: 'Forbidden: Account is not registered as a NEST expert',
+          errors: [],
+        });
+      }
+      if (tokenRecord.user.status !== true) {
+        throw new ForbiddenException({
+          success: false,
+          message: 'Forbidden: Expert account is inactive',
+          errors: [],
+        });
+      }
+      const expertId =
+        typeof tokenRecord.user.expertId === 'string' ? tokenRecord.user.expertId.trim() : '';
+      if (!expertId) {
+        throw new ForbiddenException({
+          success: false,
+          message: 'Forbidden: Expert profile is incomplete (missing expertId)',
+          errors: [],
+        });
+      }
+    } else if (expectedScope === 'seller') {
+      if (tokenRecord.user.isSeller !== true) {
+        throw new ForbiddenException({
+          success: false,
+          message: 'Forbidden: Account is not registered as a seller',
+          errors: [],
+        });
+      }
+      if (tokenRecord.user.status !== true) {
+        throw new ForbiddenException({
+          success: false,
+          message: 'Forbidden: Seller account is inactive',
+          errors: [],
+        });
+      }
+      const sellerId =
+        typeof tokenRecord.user.sellerId === 'string' ? tokenRecord.user.sellerId.trim() : '';
+      if (!sellerId) {
+        throw new ForbiddenException({
+          success: false,
+          message: 'Forbidden: Seller profile is incomplete (missing sellerId)',
+          errors: [],
+        });
+      }
+    }
 
-    // 1. Invalidate old token (Rotation)
-    await this.prisma.refreshToken.update({
-      where: { id: tokenRecord.id },
+    const refreshAuditInfo = this.formatAuditInfo(tokenRecord.user.email, context);
+    const newRawRefreshToken = this.generateSecureRandomToken();
+    const newTokenHash = this.hashToken(newRawRefreshToken);
+    const newExpiresAt = tokenRecord.expiresAt;
+    const remainingSeconds = Math.floor(remainingMs / 1000);
+    const scopedRotatedCreatedBy = this.buildScopedAudit(
+      expectedScope,
+      `Rotated from ${tokenRecord.id.slice(0, 8)} | ${refreshAuditInfo}`,
+    );
+
+    // 1. Atomically invalidate old token only if still active (prevents concurrent double rotation)
+    const rotated = await this.prisma.refreshToken.updateMany({
+      where: {
+        id: tokenRecord.id,
+        isRevoked: false,
+      },
       data: {
         isRevoked: true,
         updatedBy: `Rotated | ${refreshAuditInfo}`,
       },
     });
 
-    // 2. Generate new token pair preserving the original session's fixed expiresAt
-    const newRawRefreshToken = this.generateSecureRandomToken();
-    const newTokenHash = this.hashToken(newRawRefreshToken);
-    const newExpiresAt = tokenRecord.expiresAt;
-    const remainingSeconds = Math.floor(remainingMs / 1000);
+    if (rotated.count === 0) {
+      throw new UnauthorizedException({
+        success: false,
+        message: 'Refresh token has already been rotated. Please use the latest token.',
+        errors: [],
+      });
+    }
 
+    // 2. Generate new token row preserving the original session's fixed expiresAt and app scope
     await this.prisma.refreshToken.create({
       data: {
         userId: tokenRecord.userId,
         tokenHash: newTokenHash,
         expiresAt: newExpiresAt,
         isRevoked: false,
-        createdBy: `Rotated from ${tokenRecord.id.slice(0, 8)} | ${refreshAuditInfo}`,
+        createdBy: scopedRotatedCreatedBy,
         updatedBy: refreshAuditInfo,
       },
     });
@@ -319,19 +471,45 @@ export class AuthService {
   }
 
   /**
-   * Revokes a refresh token (used by logout or explicit revocation).
+   * Revokes a single refresh token (used by logout or explicit revocation).
+   * When `expectedScope` is provided, refuses to revoke a token belonging to a different app.
+   * Never revokes other apps or other devices for the same user.
    */
-  async revokeToken(rawRefreshToken: string, context?: ClientAuditContext): Promise<boolean> {
-    if (!rawRefreshToken || typeof rawRefreshToken !== 'string') {
+  async revokeToken(
+    rawRefreshToken: string,
+    context?: ClientAuditContext,
+    expectedScope?: AuthSessionScope,
+  ): Promise<boolean> {
+    if (!rawRefreshToken || typeof rawRefreshToken !== 'string' || rawRefreshToken.trim().length === 0) {
       return false;
     }
     const tokenHash = this.hashToken(rawRefreshToken.trim());
     try {
+      const existing = await this.prisma.refreshToken.findUnique({
+        where: { tokenHash },
+        select: { id: true, createdBy: true, isRevoked: true },
+      });
+
+      if (!existing) {
+        return false;
+      }
+
+      if (expectedScope) {
+        const recordScope = this.extractScopeFromCreatedBy(existing.createdBy);
+        if (recordScope !== expectedScope) {
+          return false;
+        }
+      }
+
+      if (existing.isRevoked) {
+        return true;
+      }
+
       const audit = context
-        ? `Revoked | ${this.formatAuditInfo('Client', context)}`
+        ? `Revoked | ${this.formatAuditInfo(expectedScope || 'Client', context)}`
         : 'Revoked by user logout';
       await this.prisma.refreshToken.update({
-        where: { tokenHash },
+        where: { id: existing.id },
         data: {
           isRevoked: true,
           updatedBy: audit,

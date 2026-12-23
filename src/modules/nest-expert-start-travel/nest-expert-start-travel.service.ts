@@ -1,11 +1,14 @@
 import {
     ConflictException,
     ForbiddenException,
+    Inject,
     Injectable,
+    Logger,
     NotFoundException,
     UnprocessableEntityException,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import type { AuthenticatedExpert, StartTravelResponse } from './nest-expert-start-travel.types';
 
 const ON_THE_WAY = 'on the way';
@@ -14,7 +17,13 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 @Injectable()
 export class NestExpertStartTravelService {
-    constructor(private readonly prisma: PrismaService) { }
+    private readonly logger = new Logger(NestExpertStartTravelService.name);
+
+    constructor(
+        private readonly prisma: PrismaService,
+        @Inject(NotificationsService)
+        private readonly notificationsService: NotificationsService,
+    ) { }
 
     async startTravel(
         bookingId: string,
@@ -26,13 +35,13 @@ export class NestExpertStartTravelService {
             throw new NotFoundException('Booking not found');
         }
 
-        return this.prisma.$transaction(async (tx) => {
+        const outcome = await this.prisma.$transaction(async (tx) => {
             // One request at a time per expert, so two trips cannot start together
             await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${expert.expertId}))`;
 
             const booking = await tx.nest_bookings.findUnique({
                 where: { booking_id: bookingId },
-                select: { expert_id: true, status_label: true, started_time: true },
+                select: { expert_id: true, user_id: true, status_label: true, started_time: true },
             });
 
             if (!booking) throw new NotFoundException('Booking not found');
@@ -42,9 +51,13 @@ export class NestExpertStartTravelService {
 
             const current = (booking.status_label ?? '').trim().toLowerCase();
 
-            // Repeated tap or retry: success, nothing changes
+            // Repeated tap or retry: success, nothing changes, no duplicate push
             if (current === ON_THE_WAY) {
-                return { bookingId, status: 'ON_THE_WAY' as const };
+                return {
+                    shouldNotify: false,
+                    customerUserId: null,
+                    response: { bookingId, status: 'ON_THE_WAY' as const },
+                };
             }
 
             if (!ALLOWED_FROM.includes(current) || booking.started_time) {
@@ -82,8 +95,62 @@ export class NestExpertStartTravelService {
                 throw new ConflictException('Booking changed. Please try again');
             }
 
-            return { bookingId, status: 'ON_THE_WAY' as const };
+            return {
+                shouldNotify: true,
+                customerUserId: booking.user_id,
+                response: { bookingId, status: 'ON_THE_WAY' as const },
+            };
         });
+
+        // Notify the customer strictly AFTER the status update commits.
+        // Missing token or FCM errors are logged (without printing any token) and never fail the API.
+        if (outcome.shouldNotify) {
+            await this.notifyCustomerTravelStarted(bookingId, outcome.customerUserId, expert.name);
+        }
+
+        return outcome.response;
+    }
+
+    private async notifyCustomerTravelStarted(
+        bookingId: string,
+        customerUserId: string | null,
+        expertName: string,
+    ): Promise<void> {
+        if (!customerUserId) {
+            this.logger.warn(`Skipping TRAVEL_STARTED push for booking=${bookingId}: missing user_id`);
+            return;
+        }
+
+        try {
+            const customer = await this.prisma.userMaster.findUnique({
+                where: { userId: customerUserId },
+                select: { fcmToken: true },
+            });
+            const token = customer?.fcmToken?.trim() ?? '';
+            if (!token) {
+                this.logger.warn(
+                    `Skipping TRAVEL_STARTED push for booking=${bookingId}: customer has no fcmToken`,
+                );
+                return;
+            }
+
+            const body = expertName?.trim()
+                ? `${expertName.trim()} is on the way for your booking.`
+                : 'Your expert is on the way for your booking.';
+
+            await this.notificationsService.sendToToken({
+                token,
+                title: 'Expert On The Way',
+                body,
+                data: {
+                    bookingId,
+                    type: 'TRAVEL_STARTED',
+                },
+            });
+        } catch (err) {
+            const reason = err instanceof Error ? err.message : 'Notification failed';
+            this.logger.warn(`TRAVEL_STARTED push failed for booking=${bookingId}: ${reason}`);
+        }
     }
 
     // lat and lng are only checked here; saving location comes with the location API

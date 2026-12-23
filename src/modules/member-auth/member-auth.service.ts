@@ -251,7 +251,7 @@ export class MemberAuthService {
       });
     }
 
-    const session = await this.authService.createSession(user.userId, user.email, context);
+    const session = await this.authService.createSession(user.userId, user.email, context, 'customer');
     this.setRefreshCookie(res, session.refreshToken);
     if (res && typeof res.setHeader === 'function') {
       res.setHeader('x-access-token', session.accessToken);
@@ -591,7 +591,7 @@ export class MemberAuthService {
     // Stage 2 Parallelization:
     // Mark OTP as verified and persist auth session token in parallel
     const sessionPromise = user
-      ? this.authService.createSession(user.userId, user.email, context)
+      ? this.authService.createSession(user.userId, user.email, context, 'customer')
       : Promise.resolve(null);
 
     const [, session] = await Promise.all([

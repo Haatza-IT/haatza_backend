@@ -3,6 +3,10 @@ import type { Response } from 'express';
 export const REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days (604,800 seconds)
 export const REFRESH_TOKEN_TTL_MS = REFRESH_TOKEN_TTL_SECONDS * 1000; // 7 days in ms (604,800,000 ms)
 
+export const CUSTOMER_REFRESH_COOKIE = 'refreshToken';
+export const EXPERT_REFRESH_COOKIE = 'expertRefreshToken';
+export const SELLER_REFRESH_COOKIE = 'sellerRefreshToken';
+
 /**
  * Parses HTTP cookie header into key-value pairs.
  * Safely handles malformed cookie encoding without crashing the request.
@@ -56,11 +60,13 @@ function resolveCookieOptions(): { sameSite: 'strict' | 'lax' | 'none'; secure: 
 /**
  * Sets HttpOnly, Secure, SameSite refresh token cookie.
  * Defaults to 7 days on login; pass remaining maxAgeMs on token rotation.
+ * Defaults to the customer `refreshToken` cookie; pass app-specific name for expert/seller isolation.
  */
 export function setRefreshTokenCookie(
   res: Response,
   token: string,
   maxAgeMs?: number,
+  cookieName: string = CUSTOMER_REFRESH_COOKIE,
 ): void {
   const { sameSite, secure } = resolveCookieOptions();
   const resolvedMaxAge =
@@ -68,7 +74,7 @@ export function setRefreshTokenCookie(
       ? Math.max(0, Math.floor(maxAgeMs))
       : REFRESH_TOKEN_TTL_MS;
 
-  res.cookie('refreshToken', token, {
+  res.cookie(cookieName, token, {
     httpOnly: true,
     secure,
     sameSite,
@@ -79,11 +85,15 @@ export function setRefreshTokenCookie(
 
 /**
  * Clears the refresh token cookie upon logout or revocation.
+ * Defaults to the customer `refreshToken` cookie; pass app-specific name for expert/seller isolation.
  */
-export function clearRefreshTokenCookie(res: Response): void {
+export function clearRefreshTokenCookie(
+  res: Response,
+  cookieName: string = CUSTOMER_REFRESH_COOKIE,
+): void {
   const { sameSite, secure } = resolveCookieOptions();
 
-  res.clearCookie('refreshToken', {
+  res.clearCookie(cookieName, {
     httpOnly: true,
     secure,
     sameSite,

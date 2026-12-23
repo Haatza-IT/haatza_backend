@@ -85,7 +85,7 @@ export class MembersService {
     });
 
     // 5. Generate Access Token & Refresh Token session
-    const session = await this.authService.createSession(createdUser.userId, createdUser.email);
+    const session = await this.authService.createSession(createdUser.userId, createdUser.email, undefined, 'customer');
 
     // 6. Deliver tokens securely:
     // - Refresh token delivered via HttpOnly, Secure, SameSite cookie
