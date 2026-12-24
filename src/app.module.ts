@@ -50,6 +50,11 @@ import { ExpertLocationModule } from './modules/expert-location/expert-location.
 import { ArrivedModule } from './modules/arrived/arrived.module';
 import { StartServiceModule } from './modules/start-service/start-service.module';
 import { CompleteModule } from './modules/complete/complete.module';
+import { CustomerDevicesModule } from './modules/customer-devices/customer-devices.module';
+import { ExpertDeviceModule } from './modules/expert-device/expert-device.module';
+import { VisitSelfieModule } from './modules/visit-selfie/visit-selfie.module';
+
+
 
 
 @Module({
@@ -111,7 +116,10 @@ import { CompleteModule } from './modules/complete/complete.module';
     ExpertLocationModule,
     ArrivedModule,
     StartServiceModule,
-    CompleteModule
+    CompleteModule,
+    CustomerDevicesModule,
+    ExpertDeviceModule,
+    VisitSelfieModule
   ],
   providers: [
     {
