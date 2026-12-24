@@ -1,10 +1,11 @@
 import {
-    ConflictException, ForbiddenException, Inject, Injectable, NotFoundException,
+    ConflictException, ForbiddenException, Inject, Injectable, Logger,
+    NotFoundException, ServiceUnavailableException,
 } from '@nestjs/common';
 import Redis from 'ioredis';
-// CHECK: PrismaService path
 import { PrismaService } from '../../database/prisma.service';
 import { REDIS } from '../../common/redis/redis.module';
+import { TrackingGateway } from '../tracking-socket/tracking.gateway';
 import { LocationPointDto } from './dto/send-location.dto';
 import { distanceMeters } from './location.utils';
 
@@ -31,9 +32,12 @@ return 1
 
 @Injectable()
 export class ExpertLocationService {
+    private readonly logger = new Logger(ExpertLocationService.name);
+
     constructor(
         private readonly prisma: PrismaService,
         @Inject(REDIS) private readonly redis: Redis,
+        private readonly gateway: TrackingGateway,
     ) { }
 
     private latestKey = (id: string) => `tracking:${id}:latest`;
@@ -48,10 +52,20 @@ export class ExpertLocationService {
         if (!expertId || booking.expert_id !== expertId) {
             throw new ForbiddenException('This booking is not assigned to you');
         }
-        if (booking.status_label?.toLowerCase() !== 'on the way') {
+        if (booking.status_label?.trim().toLowerCase() !== 'on the way') {
             throw new ConflictException('Booking is not on the way');
         }
 
+        try {
+            const accepted = await this.storePoints(bookingId, points);
+            return { accepted, status: 'ON_THE_WAY' };
+        } catch (error) {
+            this.logger.error(`Location not saved for booking ${bookingId}: ${String(error)}`);
+            throw new ServiceUnavailableException('Location service is unavailable. Try again');
+        }
+    }
+
+    private async storePoints(bookingId: string, points: LocationPointDto[]) {
         const raw = await this.redis.get(this.latestKey(bookingId));
         let previous: StoredPoint | null = raw ? JSON.parse(raw) : null;
         let newest: StoredPoint | null = null;
@@ -86,15 +100,22 @@ export class ExpertLocationService {
                 JSON.stringify(newest), newest.ts, SAFETY_TTL_S,
             );
             if (updated === 1) {
-                // TODO (socket step): emit `newest` to the customer, then refresh route/ETA
+                // Send the newest point to the customer's live map
+                this.gateway.sendLocation(bookingId, {
+                    lat: newest.lat,
+                    lng: newest.lng,
+                    heading: newest.heading ?? null,
+                    recordedAt: newest.recordedAt,
+                });
             }
         }
 
-        return { accepted, status: 'ON_THE_WAY' };
+        return accepted;
     }
 
     /** Call from the arrived and cancel APIs. */
-    async endTracking(bookingId: string) {
+    async endTracking(bookingId: string, status = 'ARRIVED') {
+        this.gateway.sendStatus(bookingId, status);
         await this.redis.expire(this.latestKey(bookingId), AFTER_END_TTL_S);
         await this.redis.expire(this.historyKey(bookingId), AFTER_END_TTL_S);
     }

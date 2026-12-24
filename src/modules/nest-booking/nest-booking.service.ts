@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { RazorpayService } from '../razorpay/razorpay.service';
 import {
   fetchNestBookingDetailsRow,
@@ -261,7 +262,85 @@ export class NestBookingService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(RazorpayService) private readonly razorpayService: RazorpayService,
+    @Inject(NotificationsService) private readonly notificationsService: NotificationsService,
   ) { }
+
+  /**
+   * Formats stored wall-clock date/time strings strictly without Date/timezone conversion.
+   * Example: ("2026-12-25", "00:05:00") -> "25 Dec 2026 at 00:05"
+   */
+  private formatBookingDateTime(
+    bookingDate: string | null | undefined,
+    bookingTime: string | null | undefined,
+  ): string {
+    const dateStr = (bookingDate ?? '').trim();
+    const timeStr = (bookingTime ?? '').trim();
+
+    let formattedDate = dateStr;
+    const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+    if (dateMatch) {
+      const monthIdx = Number(dateMatch[2]) - 1;
+      const monthName = MONTH_NAMES[monthIdx];
+      if (monthName) {
+        formattedDate = `${dateMatch[3]} ${monthName} ${dateMatch[1]}`;
+      }
+    }
+
+    let formattedTime = timeStr;
+    const timeMatch = /^(\d{2}):(\d{2})/.exec(timeStr);
+    if (timeMatch) {
+      formattedTime = `${timeMatch[1]}:${timeMatch[2]}`;
+    }
+
+    if (formattedDate && formattedTime) return `${formattedDate} at ${formattedTime}`;
+    return formattedDate || formattedTime;
+  }
+
+  /**
+   * Fire-and-forget push notification sent to the newly assigned expert after DB commit.
+   * Never throws and never prints device tokens.
+   */
+  private async notifyExpertNewBooking(
+    bookingId: string,
+    expertId: string,
+    bookingDate: string | null | undefined,
+    bookingTime: string | null | undefined,
+  ): Promise<void> {
+    const trimmedExpertId = (expertId ?? '').trim();
+    if (!trimmedExpertId) return;
+
+    try {
+      const rows = await this.prisma.$queryRaw<{ expert_fcm_token: string | null }[]>(Prisma.sql`
+        SELECT expert_fcm_token
+        FROM public.user_masters
+        WHERE expert_id = ${trimmedExpertId}
+        LIMIT 1
+      `);
+      const token = (rows[0]?.expert_fcm_token ?? '').trim();
+      if (!token) {
+        this.logger.warn(
+          `Skipping NEW_BOOKING_ASSIGNED push for booking=${bookingId}: expert=${trimmedExpertId} has no expert_fcm_token`,
+        );
+        return;
+      }
+
+      const body = this.formatBookingDateTime(bookingDate, bookingTime);
+      await this.notificationsService.sendToToken({
+        token,
+        title: 'New booking',
+        body,
+        data: {
+          bookingId: String(bookingId),
+          type: 'NEW_BOOKING_ASSIGNED',
+        },
+      });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'Notification error';
+      this.logger.warn(
+        `NEW_BOOKING_ASSIGNED push failed for booking=${bookingId}: ${reason}`,
+      );
+    }
+  }
 
   /* ================================================================ */
   /* Public: GET /nest-booking/availability                            */
@@ -1363,6 +1442,7 @@ export class NestBookingService {
           existingOrderId: null as string | null,
           amountPaise: 0,
           isNew: true,
+          shouldNotifyExpert: Boolean(finalExpertId),
         };
       }
 
@@ -1376,6 +1456,7 @@ export class NestBookingService {
         existingOrderId: null as string | null,
         amountPaise: payablePaise,
         isNew: true,
+        shouldNotifyExpert: false,
       };
     }, { maxWait: 10000, timeout: 15000 });
 
@@ -1391,6 +1472,14 @@ export class NestBookingService {
           paymentId: '',
           actor: authUserId,
         });
+      } else if (txResult.shouldNotifyExpert && txResult.expertId) {
+        // Non-blocking push strictly after pass booking transaction commits
+        void this.notifyExpertNewBooking(
+          txResult.bookingId,
+          txResult.expertId,
+          dto.booking_date,
+          normalizedTime,
+        );
       }
       const details = await this.getBookingDetailsSnapshot(txResult.bookingId);
       return {
@@ -1899,7 +1988,7 @@ export class NestBookingService {
   }): Promise<VerifyPaymentBaseData & { duplicateWebhook?: boolean }> {
     const { bookingId, orderId, paymentId, actor, webhookEventId, webhookEventType } = input;
 
-    return this.prisma.$transaction(async (tx) => {
+    const txOutcome = await this.prisma.$transaction(async (tx) => {
       let duplicateWebhook = false;
 
       if (webhookEventId) {
@@ -1999,18 +2088,21 @@ export class NestBookingService {
 
       if (duplicateWebhook) {
         return {
-          booking_id: b.bookingId,
-          table_id: b.bookingId,
-          society_id: Number(b.societyId),
-          status: b.statusLabel,
-          status_label: b.statusLabel,
-          payment_status: b.paymentStatus,
-          payment_id: b.paymentId || paymentId,
-          razorpay_order_id: b.razorpayOrderId ?? orderId,
-          expert_id: b.expertId,
-          expert_name: b.expertName,
-          expert_photo: b.expertPhoto,
-          duplicateWebhook: true,
+          response: {
+            booking_id: b.bookingId,
+            table_id: b.bookingId,
+            society_id: Number(b.societyId),
+            status: b.statusLabel,
+            status_label: b.statusLabel,
+            payment_status: b.paymentStatus,
+            payment_id: b.paymentId || paymentId,
+            razorpay_order_id: b.razorpayOrderId ?? orderId,
+            expert_id: b.expertId,
+            expert_name: b.expertName,
+            expert_photo: b.expertPhoto,
+            duplicateWebhook: true,
+          },
+          notify: null,
         };
       }
 
@@ -2025,17 +2117,20 @@ export class NestBookingService {
       // Already confirmed & assigned (or no longer waiting assignment): return idempotently without modifying anything
       if (b.paymentStatus && (b.expertId || b.statusLabel.toLowerCase() !== 'booked')) {
         return {
-          booking_id: b.bookingId,
-          table_id: b.bookingId,
-          society_id: Number(b.societyId),
-          status: b.statusLabel,
-          status_label: b.statusLabel,
-          payment_status: true,
-          payment_id: b.paymentId || paymentId,
-          razorpay_order_id: b.razorpayOrderId ?? orderId,
-          expert_id: b.expertId,
-          expert_name: b.expertName,
-          expert_photo: b.expertPhoto,
+          response: {
+            booking_id: b.bookingId,
+            table_id: b.bookingId,
+            society_id: Number(b.societyId),
+            status: b.statusLabel,
+            status_label: b.statusLabel,
+            payment_status: true,
+            payment_id: b.paymentId || paymentId,
+            razorpay_order_id: b.razorpayOrderId ?? orderId,
+            expert_id: b.expertId,
+            expert_name: b.expertName,
+            expert_photo: b.expertPhoto,
+          },
+          notify: null,
         };
       }
 
@@ -2185,20 +2280,48 @@ export class NestBookingService {
         WHERE booking_id = ${b.bookingId}::uuid
       `);
 
+      const wasConfirmedWithExpert = b.paymentStatus && Boolean(b.expertId);
+      const shouldNotifyExpert =
+        !wasConfirmedWithExpert &&
+        resolvedStatus.statusLabel === BOOKING_STATUS.ASSIGNED &&
+        Boolean(finalExpertId);
+
       return {
-        booking_id: b.bookingId,
-        table_id: b.bookingId,
-        society_id: Number(b.societyId),
-        status: resolvedStatus.statusLabel,
-        status_label: resolvedStatus.statusLabel,
-        payment_status: true,
-        payment_id: paymentId,
-        razorpay_order_id: b.razorpayOrderId ?? orderId,
-        expert_id: finalExpertId,
-        expert_name: finalExpertName,
-        expert_photo: finalExpertPhoto,
+        response: {
+          booking_id: b.bookingId,
+          table_id: b.bookingId,
+          society_id: Number(b.societyId),
+          status: resolvedStatus.statusLabel,
+          status_label: resolvedStatus.statusLabel,
+          payment_status: true,
+          payment_id: paymentId,
+          razorpay_order_id: b.razorpayOrderId ?? orderId,
+          expert_id: finalExpertId,
+          expert_name: finalExpertName,
+          expert_photo: finalExpertPhoto,
+        },
+        notify: shouldNotifyExpert
+          ? {
+              bookingId: b.bookingId,
+              expertId: finalExpertId,
+              bookingDate: b.bookingDate,
+              bookingTime: b.bookingTime,
+            }
+          : null,
       };
     }, { maxWait: 10000, timeout: 15000 });
+
+    // Non-blocking push strictly after DB commit so slow Firebase calls never delay booking/webhook responses
+    if (txOutcome.notify) {
+      void this.notifyExpertNewBooking(
+        txOutcome.notify.bookingId,
+        txOutcome.notify.expertId,
+        txOutcome.notify.bookingDate,
+        txOutcome.notify.bookingTime,
+      );
+    }
+
+    return txOutcome.response;
   }
 
   /**

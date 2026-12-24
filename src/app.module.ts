@@ -53,8 +53,8 @@ import { CompleteModule } from './modules/complete/complete.module';
 import { CustomerDevicesModule } from './modules/customer-devices/customer-devices.module';
 import { ExpertDeviceModule } from './modules/expert-device/expert-device.module';
 import { VisitSelfieModule } from './modules/visit-selfie/visit-selfie.module';
-
-
+import { CustomerTrackingModule } from './modules/customer-tracking/customer-tracking.module';
+import { TrackingSocketModule } from './modules/tracking-socket/tracking-socket.module';
 
 
 @Module({
@@ -119,7 +119,9 @@ import { VisitSelfieModule } from './modules/visit-selfie/visit-selfie.module';
     CompleteModule,
     CustomerDevicesModule,
     ExpertDeviceModule,
-    VisitSelfieModule
+    VisitSelfieModule,
+    CustomerTrackingModule,
+    TrackingSocketModule
   ],
   providers: [
     {
