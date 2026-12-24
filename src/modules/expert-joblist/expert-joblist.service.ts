@@ -25,27 +25,26 @@ export class ExpertJobListService {
         const [countRows, rows] = await Promise.all([
             this.prisma.$queryRaw<{ total: number }[]>`
         SELECT count(*)::int AS total
-        FROM nest_bookings b
-        WHERE b.expert_id = ${expertId}
-          AND regexp_replace(lower(b.status_label), '[ _-]', '', 'g') = ANY(${status}::text[])
-          AND COALESCE(b.booking_date, (b.requested_at AT TIME ZONE 'Asia/Kolkata')::date)
+        FROM nest_bookings
+        WHERE expert_id = ${expertId}
+          AND regexp_replace(lower(status_label), '[ _-]', '', 'g') = ANY(${status}::text[])
+          AND COALESCE(booking_date, (requested_at AT TIME ZONE 'Asia/Kolkata')::date)
               BETWEEN ${from}::date AND ${to}::date`,
             this.prisma.$queryRaw<JobRow[]>`
-        SELECT b.table_id::text AS table_id,
-               b."flat_no/floor_no" AS flat_no_floor_no,
-               b."building/tower_name" AS building_tower_name,
-               b.user_address AS address,
-               b.requested_at,
-               (EXTRACT(EPOCH FROM b.duration) / 60)::int AS duration,
-               b.booking_type,
-               COALESCE(NULLIF(b.expert_photo, ''), e.profile_image) AS expert_photo
-        FROM nest_bookings b
-        LEFT JOIN expert_masters e ON e.expert_id = b.expert_id
-        WHERE b.expert_id = ${expertId}
-          AND regexp_replace(lower(b.status_label), '[ _-]', '', 'g') = ANY(${status}::text[])
-          AND COALESCE(b.booking_date, (b.requested_at AT TIME ZONE 'Asia/Kolkata')::date)
+        SELECT table_id::text AS table_id,
+               "flat_no/floor_no" AS flat_no_floor_no,
+               "building/tower_name" AS building_tower_name,
+               user_address AS address,
+               requested_at,
+               (EXTRACT(EPOCH FROM duration) / 60)::int AS duration,
+               booking_type,
+               expert_photo
+        FROM nest_bookings
+        WHERE expert_id = ${expertId}
+          AND regexp_replace(lower(status_label), '[ _-]', '', 'g') = ANY(${status}::text[])
+          AND COALESCE(booking_date, (requested_at AT TIME ZONE 'Asia/Kolkata')::date)
               BETWEEN ${from}::date AND ${to}::date
-        ORDER BY b.requested_at DESC, b.table_id
+        ORDER BY requested_at DESC, table_id
         LIMIT ${limit} OFFSET ${offset}`,
         ]);
 
