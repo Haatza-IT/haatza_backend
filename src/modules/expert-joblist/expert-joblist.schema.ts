@@ -16,7 +16,6 @@ const rangeError = { message: 'fromDate cannot be after toDate', path: ['fromDat
 
 export const expertJobListQuerySchema = baseQuery
     .extend({
-        // "on the way", "on_the_way" and "On-The-Way" all become "ontheway"
         status: z.preprocess(
             (v) => {
                 const list = (Array.isArray(v) ? v : [v])

@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, Query } from '@nestjs/common';
+import { Controller, Get, Inject, Logger, Query } from '@nestjs/common';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { ExpertJobListService } from './expert-joblist.service';
 import {
@@ -10,17 +10,28 @@ import {
 
 @Controller()
 export class ExpertJobListController {
+    private readonly logger = new Logger(ExpertJobListController.name);
+
     constructor(@Inject(ExpertJobListService) private readonly service: ExpertJobListService) { }
 
     @Get('expertjoblist')
     get(@Query(new ZodValidationPipe(expertJobListQuerySchema)) query: ExpertJobListQuery) {
-        return this.service.get(query);
+        return this.run(query);
     }
 
     @Get('expertcompletedjoblist')
     getCompleted(
         @Query(new ZodValidationPipe(expertCompletedJobListQuerySchema)) query: ExpertCompletedJobListQuery,
     ) {
-        return this.service.get({ ...query, status: ['completed'] });
+        return this.run({ ...query, status: ['completed'] });
+    }
+
+    private async run(query: ExpertJobListQuery) {
+        try {
+            return await this.service.get(query);
+        } catch (error) {
+            this.logger.error('Expert job list failed', error instanceof Error ? error.stack : String(error));
+            throw error;
+        }
     }
 }

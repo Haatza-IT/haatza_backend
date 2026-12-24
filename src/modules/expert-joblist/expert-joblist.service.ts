@@ -19,8 +19,8 @@ export class ExpertJobListService {
 
     async get({ expertId, status, fromDate, toDate, page, limit }: ExpertJobListQuery) {
         const offset = (page - 1) * limit;
-        const from = fromDate ?? null;
-        const to = toDate ?? null;
+        const from = fromDate ?? '0001-01-01';
+        const to = toDate ?? '9999-12-31';
 
         const [countRows, rows] = await Promise.all([
             this.prisma.$queryRaw<{ total: number }[]>`
@@ -28,8 +28,8 @@ export class ExpertJobListService {
         FROM nest_bookings b
         WHERE b.expert_id = ${expertId}
           AND regexp_replace(lower(b.status_label), '[ _-]', '', 'g') = ANY(${status}::text[])
-          AND (${from}::date IS NULL OR COALESCE(b.booking_date, (b.requested_at AT TIME ZONE 'Asia/Kolkata')::date) >= ${from}::date)
-          AND (${to}::date IS NULL OR COALESCE(b.booking_date, (b.requested_at AT TIME ZONE 'Asia/Kolkata')::date) <= ${to}::date)`,
+          AND COALESCE(b.booking_date, (b.requested_at AT TIME ZONE 'Asia/Kolkata')::date)
+              BETWEEN ${from}::date AND ${to}::date`,
             this.prisma.$queryRaw<JobRow[]>`
         SELECT b.table_id::text AS table_id,
                b."flat_no/floor_no" AS flat_no_floor_no,
@@ -43,8 +43,8 @@ export class ExpertJobListService {
         LEFT JOIN expert_masters e ON e.expert_id = b.expert_id
         WHERE b.expert_id = ${expertId}
           AND regexp_replace(lower(b.status_label), '[ _-]', '', 'g') = ANY(${status}::text[])
-          AND (${from}::date IS NULL OR COALESCE(b.booking_date, (b.requested_at AT TIME ZONE 'Asia/Kolkata')::date) >= ${from}::date)
-          AND (${to}::date IS NULL OR COALESCE(b.booking_date, (b.requested_at AT TIME ZONE 'Asia/Kolkata')::date) <= ${to}::date)
+          AND COALESCE(b.booking_date, (b.requested_at AT TIME ZONE 'Asia/Kolkata')::date)
+              BETWEEN ${from}::date AND ${to}::date
         ORDER BY b.requested_at DESC, b.table_id
         LIMIT ${limit} OFFSET ${offset}`,
         ]);
@@ -54,12 +54,7 @@ export class ExpertJobListService {
         return {
             success: true,
             message: rows.length ? 'Jobs fetched successfully' : 'No jobs found',
-            pagination: {
-                page,
-                limit,
-                total,
-                totalPages: Math.ceil(total / limit),
-            },
+            pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
             data: rows.map((r) => ({
                 tableId: r.table_id,
                 flatNoFloorNo: r.flat_no_floor_no ?? '',
