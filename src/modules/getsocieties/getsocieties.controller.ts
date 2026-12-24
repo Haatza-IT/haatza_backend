@@ -4,7 +4,7 @@ import { getSocietiesQuerySchema, type GetSocietiesQuery } from './getsocieties.
 import { GetSocietiesService } from './getsocieties.service';
 import type { GetSocietiesResponse } from './getsocieties.types';
 
-@Controller('api/societies')
+@Controller('getsocieties')
 export class GetSocietiesController {
     constructor(
         @Inject(GetSocietiesService) private readonly getSocietiesService: GetSocietiesService,

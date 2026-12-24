@@ -3,11 +3,11 @@ import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { statusSchema } from '../societycommon/societywrite.schema';
 import { SocietyWriteService } from '../societycommon/societywrite.service';
 
-@Controller('api/societies')
+@Controller('updatesocietystatus')
 export class UpdateSocietyStatusController {
     constructor(@Inject(SocietyWriteService) private readonly service: SocietyWriteService) { }
 
-    @Patch(':societyId/status')
+    @Patch(':societyId')
     handle(
         @Param('societyId') societyId: string,
         @Body(new ZodValidationPipe(statusSchema)) body: { is_active: boolean; updated_by: string },

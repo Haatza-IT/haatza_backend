@@ -3,7 +3,7 @@ import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { createSocietySchema, type CreateSocietyInput } from './createsociety.schema';
 import { CreateSocietyService } from './createsociety.service';
 
-@Controller('api/societies')
+@Controller('createsociety')
 export class CreateSocietyController {
     constructor(@Inject(CreateSocietyService) private readonly service: CreateSocietyService) { }
 
