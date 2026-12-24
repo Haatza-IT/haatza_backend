@@ -10,8 +10,15 @@ export class SocietyService {
   private readonly logger = new Logger(SocietyService.name);
   private cache: { data: CachedSociety[] | null; ts: number } = { data: null, ts: 0 };
   private loading: Promise<CachedSociety[]> | null = null;
+  private cacheVersion = 0;
 
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+
+  clearCache(): void {
+    this.cacheVersion += 1;
+    this.cache = { data: null, ts: 0 };
+    this.loading = null;
+  }
 
   private async getActiveSocieties(): Promise<CachedSociety[]> {
     if (this.cache.data && Date.now() - this.cache.ts < CACHE_TTL_MS) {
@@ -20,14 +27,17 @@ export class SocietyService {
 
     // Prevent many concurrent requests from hitting the DB when the cache expires
     if (!this.loading) {
-      this.loading = this.loadFromDb().finally(() => {
-        this.loading = null;
+      const loadVersion = this.cacheVersion;
+      this.loading = this.loadFromDb(loadVersion).finally(() => {
+        if (this.cacheVersion === loadVersion) {
+          this.loading = null;
+        }
       });
     }
     return this.loading;
   }
 
-  private async loadFromDb(): Promise<CachedSociety[]> {
+  private async loadFromDb(loadVersion: number): Promise<CachedSociety[]> {
     const rows = await this.prisma.societyMaster.findMany({
       where: { isActive: true },
       select: { societyId: true, locality: true, polygon: true },
@@ -47,7 +57,10 @@ export class SocietyService {
       });
     }
 
-    this.cache = { data: result, ts: Date.now() };
+    // Do not overwrite cache with stale rows if clearCache() ran mid-flight
+    if (this.cacheVersion === loadVersion) {
+      this.cache = { data: result, ts: Date.now() };
+    }
     return result;
   }
 

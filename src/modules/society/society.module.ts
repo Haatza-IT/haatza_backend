@@ -5,5 +5,6 @@ import { SocietyService } from './society.service';
 @Module({
   controllers: [SocietyController],
   providers: [SocietyService],
+  exports: [SocietyService],
 })
 export class SocietyModule {}

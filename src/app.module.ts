@@ -55,6 +55,12 @@ import { ExpertDeviceModule } from './modules/expert-device/expert-device.module
 import { VisitSelfieModule } from './modules/visit-selfie/visit-selfie.module';
 import { CustomerTrackingModule } from './modules/customer-tracking/customer-tracking.module';
 import { TrackingSocketModule } from './modules/tracking-socket/tracking-socket.module';
+import { GetSocietiesModule } from './modules/getsocieties/getsocieties.module';
+import { GetSocietyDetailsModule } from './modules/getsocietydetails/getsocietydetails.module';
+import { CreateSocietyModule } from './modules/createsociety/createsociety.module';
+import { UpdateSocietyModule } from './modules/updatesociety/updatesociety.module';
+import { UpdateSocietyStatusModule } from './modules/updatesocietystatus/updatesocietystatus.module';
+import { UpdateSocietyBookingStatusModule } from './modules/updatesocietybookingstatus/updatesocietybookingstatus.module';
 
 
 @Module({
@@ -121,7 +127,13 @@ import { TrackingSocketModule } from './modules/tracking-socket/tracking-socket.
     ExpertDeviceModule,
     VisitSelfieModule,
     CustomerTrackingModule,
-    TrackingSocketModule
+    TrackingSocketModule,
+    GetSocietiesModule,
+    GetSocietyDetailsModule,
+    CreateSocietyModule,
+    UpdateSocietyModule,
+    UpdateSocietyStatusModule,
+    UpdateSocietyBookingStatusModule
   ],
   providers: [
     {
