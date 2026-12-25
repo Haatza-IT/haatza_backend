@@ -61,6 +61,17 @@ import { CreateSocietyModule } from './modules/createsociety/createsociety.modul
 import { UpdateSocietyModule } from './modules/updatesociety/updatesociety.module';
 import { UpdateSocietyStatusModule } from './modules/updatesocietystatus/updatesocietystatus.module';
 import { UpdateSocietyBookingStatusModule } from './modules/updatesocietybookingstatus/updatesocietybookingstatus.module';
+import { GetBookingsModule } from './modules/getbookings/getbookings.module';
+import { GetBookingDetailsModule } from './modules/getbookingdetails/getbookingdetails.module';
+import { GetAvailableExpertsModule } from './modules/getavailableexperts/getavailableexperts.module';
+import { AssignExpertModule } from './modules/assignexpert/assignexpert.module';
+import { CancelBookingModule } from './modules/cancelbooking/cancelbooking.module';
+
+
+
+
+
+
 
 
 @Module({
@@ -133,7 +144,12 @@ import { UpdateSocietyBookingStatusModule } from './modules/updatesocietybooking
     CreateSocietyModule,
     UpdateSocietyModule,
     UpdateSocietyStatusModule,
-    UpdateSocietyBookingStatusModule
+    UpdateSocietyBookingStatusModule,
+    GetBookingsModule,
+    GetBookingDetailsModule,
+    GetAvailableExpertsModule,
+    AssignExpertModule,
+    CancelBookingModule
   ],
   providers: [
     {

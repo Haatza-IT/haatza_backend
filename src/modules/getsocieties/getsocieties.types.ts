@@ -4,16 +4,9 @@ export interface SocietyListItem {
     slug: string;
     locality: string;
     city: string;
-    state: string;
     pincode: string;
-    address_line: string;
-    services: string[];
-    shift_start_time: string | null;
-    shift_end_time: string | null;
-    is_active: boolean;
     accept_booking: boolean;
-    created_at: Date;
-    updated_at: Date;
+    is_active: boolean;
 }
 
 export interface GetSocietiesResponse {
