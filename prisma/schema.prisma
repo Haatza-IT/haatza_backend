@@ -157,7 +157,8 @@
     wallet                                          wallet?
     @@map("user_masters")
      deliveryPartnerFcmToken String? @map("delivery_partner_fcm_token")
-    expertId                String? @map("expert_id") @db.VarChar(10)
+    expertId                String? @unique @map("expert_id") @db.VarChar(10)
+  expert_duty_swap        expert_duty_swap[]
     expertPhoto             String?  @map("expert_photo")
   averageRating           Decimal @default(0) @map("average_rating") @db.Decimal(3, 2)
   totalJobs               Int     @default(0) @map("total_jobs")
@@ -1756,3 +1757,22 @@ model wallet_transactions {
     created_at        DateTime  @default(now()) @db.Timestamptz(6)
     processed_at      DateTime? @db.Timestamptz(6)
   }
+
+model expert_duty_swap {
+  id           String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  expert_id    String?     @db.VarChar(50)
+  from_area_id String?     @db.VarChar(50)
+  to_area_id   String?     @db.VarChar(50)
+  due_date     DateTime?   @db.Date
+  status       String?     @db.VarChar(50)
+  approved_by  String?     @db.VarChar(50)
+  approved_at  DateTime?   @db.Timestamptz(6)
+  reason       String?
+  type         String?     @db.VarChar(50)
+  created_at   DateTime?   @default(now()) @db.Timestamptz(6)
+  created_by   String?     @db.VarChar(50)
+  updated_by   String?     @db.VarChar(50)
+  updated_at   DateTime?   @updatedAt @db.Timestamptz(6)
+  user_masters UserMaster? @relation(fields: [expert_id], references: [expertId], onDelete: NoAction, onUpdate: NoAction)
+}
+

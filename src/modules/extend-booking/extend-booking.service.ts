@@ -26,19 +26,6 @@ import type {
 
 const IST_OFFSET_MS = 330 * 60 * 1000;
 
-/**
- * Active booking statuses with an assigned expert that may be extended before completion.
- * Excludes pending payment, unassigned booked, completed, cancelled, and failed states.
- */
-const ELIGIBLE_EXTENSION_STATUSES = [
-  'assigned',
-  'rescheduled',
-  'reschedule',
-  'on the way',
-  'arrived',
-  'ongoing',
-];
-
 const CLAIM_STATUS_INITIATING = 'extended_initiating';
 const STATUS_INITIATED = 'extended_initiated';
 const STATUS_PAID = 'extended_paid';
@@ -259,13 +246,6 @@ export class ExtendBookingService {
     }
 
     const status = normalizeStr(booking.statusLabel).toLowerCase();
-    if (!ELIGIBLE_EXTENSION_STATUSES.includes(status)) {
-      throw new ConflictException({
-        success: false,
-        message: `Booking cannot be extended when status is "${status || 'unknown'}"`,
-        errors: [{ field: 'booking_id', message: 'Booking status is not eligible for extension' }],
-      });
-    }
 
     const expertId = normalizeStr(booking.expertId);
     if (!expertId) {
@@ -598,7 +578,6 @@ export class ExtendBookingService {
       WHERE booking_id = ${eligible.bookingId}::uuid
         AND user_id = ${authUserId}
         AND expert_id = ${eligible.expertId}
-        AND LOWER(TRIM(COALESCE(status_label, ''))) = ANY(${ELIGIBLE_EXTENSION_STATUSES}::text[])
         AND COALESCE(is_extended, '') <> ${STATUS_PAID}
         AND COALESCE(is_extended, '') <> ${STATUS_PAYMENT_REVIEW}
         AND COALESCE(EXTRACT(EPOCH FROM extended_duration), 0) = 0

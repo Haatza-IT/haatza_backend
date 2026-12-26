@@ -68,7 +68,7 @@ import { AssignExpertModule } from './modules/assignexpert/assignexpert.module';
 import { CancelBookingModule } from './modules/cancelbooking/cancelbooking.module';
 import { InvoiceModule } from './modules/invoice/invoice.module';
 import { ExtendBookingModule } from './modules/extend-booking/extend-booking.module';
-
+import { ExpertDutySwapModule } from './modules/expert-duty-swap/expert-duty-swap.module';
 
 
 
@@ -152,7 +152,8 @@ import { ExtendBookingModule } from './modules/extend-booking/extend-booking.mod
     AssignExpertModule,
     CancelBookingModule,
     InvoiceModule,
-    ExtendBookingModule
+    ExtendBookingModule,
+    ExpertDutySwapModule
   ],
   providers: [
     {
