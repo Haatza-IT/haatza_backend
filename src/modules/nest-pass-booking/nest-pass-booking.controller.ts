@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   HttpCode,
@@ -8,6 +9,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import {
   MemberAuthGuard,
@@ -68,5 +70,29 @@ export class NestPassBookingController {
       message: 'Pass payment verified and activated successfully',
       data,
     };
+  }
+
+  /**
+   * POST /razorpay/pass-webhook
+   * Public Razorpay webhook dedicated to NEST Pass payment recovery.
+   * Strictly verifies x-razorpay-signature against the unmodified raw request body Buffer.
+   */
+  @Post('razorpay/pass-webhook')
+  @HttpCode(HttpStatus.OK)
+  async handleRazorpayPassWebhook(@Req() req: Request) {
+    const rawSig = req.headers['x-razorpay-signature'];
+    const signature = Array.isArray(rawSig) ? rawSig[0] : (rawSig ?? '');
+    const rawEventId = req.headers['x-razorpay-event-id'];
+    const eventId = Array.isArray(rawEventId) ? rawEventId[0] : rawEventId;
+
+    if (!Buffer.isBuffer(req.body)) {
+      throw new BadRequestException({
+        success: false,
+        message: 'Raw request body Buffer is required for webhook signature verification',
+        errors: [],
+      });
+    }
+
+    return this.service.handleRazorpayPassWebhook(req.body, signature, eventId);
   }
 }

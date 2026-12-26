@@ -1,6 +1,7 @@
 import * as crypto from 'crypto';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -233,6 +234,29 @@ const shortDateLabel = (date: string): string => {
 
 const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
 const toPaise = (rupees: number): number => Math.round((rupees + Number.EPSILON) * 100);
+const paiseToDecimal = (paise: number): string => (paise / 100).toFixed(2);
+const parseNumericStringToPaise = (raw: string): number => {
+  const trimmed = (raw ?? '').trim();
+  const match = /^(\d+)(?:\.(\d{1,2})\d*)?$/.exec(trimmed);
+  if (!match) {
+    throw new BadRequestException({
+      success: false,
+      message: 'Invalid stored wallet balance precision',
+      errors: [],
+    });
+  }
+  const rupees = Number(match[1]);
+  const paisePart = Number((match[2] ?? '').padEnd(2, '0'));
+  if (!Number.isSafeInteger(rupees) || rupees > Math.floor((Number.MAX_SAFE_INTEGER - paisePart) / 100)) {
+    throw new BadRequestException({
+      success: false,
+      message: 'Stored wallet balance out of safe range',
+      errors: [],
+    });
+  }
+  return rupees * 100 + paisePart;
+};
+const WALLET_RESERVATION_EXPIRY_MINUTES = 30;
 const moneyMatches = (a: number, b: number): boolean => Math.abs(a - b) <= 0.01;
 
 // Null-free defaults for the passes section: text -> "", number -> 0
@@ -657,16 +681,19 @@ export class NestBookingService {
   /* Public: POST /initiatebooking                                     */
   /* ================================================================ */
   async initiateBooking(authUserId: string, dto: InitiateBookingDto): Promise<InitiateBookingData> {
-    // 1. Fail early if Razorpay credentials are missing for paid (non-pass) bookings
-    if (!dto.is_pass_booking) {
-      this.razorpayService.assertConfigured();
-    }
-
-    if (dto.is_wallet_used || dto.wallet_usage > 0) {
+    if (dto.is_pass_booking && (dto.is_wallet_used || dto.wallet_usage > 0)) {
       throw new BadRequestException({
         success: false,
-        message: 'Wallet payment is not available yet',
-        errors: [{ field: 'wallet_usage', message: 'Wallet payment is not available yet' }],
+        message: 'Wallet payment is not supported for pass bookings',
+        errors: [{ field: 'wallet_usage', message: 'Wallet payment is not supported for pass bookings' }],
+      });
+    }
+
+    if (!dto.is_wallet_used && dto.wallet_usage > 0) {
+      throw new BadRequestException({
+        success: false,
+        message: 'is_wallet_used must be true when wallet_usage is greater than 0',
+        errors: [{ field: 'wallet_usage', message: 'Set is_wallet_used to true to use wallet balance' }],
       });
     }
 
@@ -911,11 +938,18 @@ export class NestBookingService {
           `)
         : Promise.resolve([]),
       dto.is_wallet_used
-        ? this.prisma.$queryRaw<{ wallet_id: string; balance: number }[]>(Prisma.sql`
-            SELECT wallet_id, balance::float8 AS balance
-            FROM wallet
-            WHERE lower(user_email_id) = lower(${user.email})
-              AND status = true
+        ? this.prisma.$queryRaw<{
+            wallet_id: string;
+            balance: string;
+            currency: string;
+            status: boolean;
+          }[]>(Prisma.sql`
+            SELECT wallet_id,
+                   balance::text AS balance,
+                   currency,
+                   status
+            FROM public.wallet
+            WHERE user_id = ${authUserId}
             LIMIT 1
           `)
         : Promise.resolve([]),
@@ -1128,22 +1162,50 @@ export class NestBookingService {
 
     const afterCouponPaise = Math.max(0, grossPaise - couponDiscountPaise);
 
-    // Wallet validation (keyed by user_email_id; never deducted in initiatebooking)
+    // Wallet validation (keyed by user_id; deducted atomically inside the booking transaction below)
     const walletUsagePaise = dto.is_wallet_used ? toPaise(dto.wallet_usage) : 0;
+    if (walletUsagePaise < 0) {
+      throw new BadRequestException({
+        success: false,
+        message: 'wallet_usage cannot be negative',
+        errors: [{ field: 'wallet_usage', message: 'wallet_usage cannot be negative' }],
+      });
+    }
     if (dto.is_wallet_used && walletUsagePaise > 0) {
-      const walletRow = walletRows[0];
-      if (!walletRow || toPaise(walletRow.balance) < walletUsagePaise) {
-        throw new BadRequestException({
-          success: false,
-          message: 'Insufficient wallet balance',
-          errors: [{ field: 'wallet_usage', message: 'Insufficient wallet balance' }],
-        });
-      }
       if (walletUsagePaise > afterCouponPaise) {
         throw new BadRequestException({
           success: false,
           message: 'wallet_usage cannot exceed payable order amount',
           errors: [{ field: 'wallet_usage', message: 'Exceeds payable amount' }],
+        });
+      }
+      const walletRow = walletRows[0];
+      if (!walletRow) {
+        throw new BadRequestException({
+          success: false,
+          message: 'Wallet not found',
+          errors: [{ field: 'wallet_usage', message: 'Wallet not found for user' }],
+        });
+      }
+      if (walletRow.status !== true) {
+        throw new BadRequestException({
+          success: false,
+          message: 'Wallet is inactive',
+          errors: [{ field: 'wallet_usage', message: 'Wallet is not active' }],
+        });
+      }
+      if ((walletRow.currency ?? '').trim().toUpperCase() !== 'INR') {
+        throw new BadRequestException({
+          success: false,
+          message: 'Wallet currency must be INR',
+          errors: [{ field: 'wallet_usage', message: 'Only INR wallet currency is supported' }],
+        });
+      }
+      if (parseNumericStringToPaise(walletRow.balance) < walletUsagePaise) {
+        throw new BadRequestException({
+          success: false,
+          message: 'Insufficient wallet balance',
+          errors: [{ field: 'wallet_usage', message: 'Insufficient wallet balance' }],
         });
       }
     }
@@ -1165,6 +1227,11 @@ export class NestBookingService {
         message: 'Payable amount must be ₹0 or at least ₹1.00 (100 paise) for Razorpay',
         errors: [],
       });
+    }
+
+    // Require Razorpay credentials only when a Razorpay payment is actually needed
+    if (!dto.is_pass_booking && payablePaise > 0) {
+      this.razorpayService.assertConfigured();
     }
 
     // 4. Transactional duplicate check & capacity-locked booking insert
@@ -1197,6 +1264,7 @@ export class NestBookingService {
           expertPhoto: string;
           totalAmount: number;
           razorpayOrderId: string | null;
+          walletDeducted: boolean;
         }[]>(Prisma.sql`
             SELECT booking_id::text                   AS "bookingId",
                    society_id::text                   AS "societyId",
@@ -1206,13 +1274,16 @@ export class NestBookingService {
                    COALESCE(expert_name, '')          AS "expertName",
                    COALESCE(expert_photo, '')         AS "expertPhoto",
                    total_amount::float8               AS "totalAmount",
-                   razorpay_order_id                  AS "razorpayOrderId"
+                   razorpay_order_id                  AS "razorpayOrderId",
+                   COALESCE(wallet_deducted, false)   AS "walletDeducted"
             FROM nest_bookings
             WHERE user_id = ${authUserId}
               AND society_id = ${dto.society_id}::bigint
               AND booking_date = ${dto.booking_date}::date
               AND booking_time = ${normalizedTime}::time
-              AND duration = (${dto.duration}::int * interval '1 minute')   
+              AND duration = (${dto.duration}::int * interval '1 minute')
+              AND COALESCE(is_wallet_used, false) = ${dto.is_wallet_used}
+              AND COALESCE(wallet_usage, 0) = ${walletUsageRupees}::numeric
               AND status = false
               AND lower(COALESCE(status_label, '')) = ANY(${PENDING_PAYMENT_STATUSES}::text[])
               AND created_at >= NOW() - interval '15 minutes'
@@ -1232,6 +1303,8 @@ export class NestBookingService {
           existingOrderId: dto.is_pass_booking ? null : existing.razorpayOrderId,
           amountPaise: dto.is_pass_booking ? 0 : toPaise(existing.totalAmount),
           isNew: false,
+          shouldNotifyExpert: false,
+          walletDeducted: existing.walletDeducted,
         };
       }
 
@@ -1443,7 +1516,132 @@ export class NestBookingService {
           amountPaise: 0,
           isNew: true,
           shouldNotifyExpert: Boolean(finalExpertId),
+          walletDeducted: false,
         };
+      }
+
+      // Reserve wallet balance atomically inside the same transaction as booking creation
+      let walletDeducted = false;
+      if (dto.is_wallet_used && walletUsagePaise > 0) {
+        const lockedWallets = await tx.$queryRaw<{
+          wallet_id: string;
+          balance: string;
+          currency: string;
+          status: boolean;
+        }[]>(Prisma.sql`
+          SELECT wallet_id,
+                 balance::text AS balance,
+                 currency,
+                 status
+          FROM public.wallet
+          WHERE user_id = ${authUserId}
+          LIMIT 1
+          FOR UPDATE
+        `);
+
+        const lockedWallet = lockedWallets[0];
+        if (!lockedWallet) {
+          throw new BadRequestException({
+            success: false,
+            message: 'Wallet not found',
+            errors: [{ field: 'wallet_usage', message: 'Wallet not found for user' }],
+          });
+        }
+        if (lockedWallet.status !== true) {
+          throw new BadRequestException({
+            success: false,
+            message: 'Wallet is inactive',
+            errors: [{ field: 'wallet_usage', message: 'Wallet is not active' }],
+          });
+        }
+        if ((lockedWallet.currency ?? '').trim().toUpperCase() !== 'INR') {
+          throw new BadRequestException({
+            success: false,
+            message: 'Wallet currency must be INR',
+            errors: [{ field: 'wallet_usage', message: 'Only INR wallet currency is supported' }],
+          });
+        }
+
+        const currentBalancePaise = parseNumericStringToPaise(lockedWallet.balance);
+        if (currentBalancePaise < walletUsagePaise) {
+          throw new BadRequestException({
+            success: false,
+            message: 'Insufficient wallet balance',
+            errors: [{ field: 'wallet_usage', message: 'Insufficient wallet balance' }],
+          });
+        }
+
+        const newBalancePaise = currentBalancePaise - walletUsagePaise;
+        const walletDecimal = paiseToDecimal(walletUsagePaise);
+        const beforeDecimal = paiseToDecimal(currentBalancePaise);
+        const afterDecimal = paiseToDecimal(newBalancePaise);
+
+        const updatedWallet = await tx.$queryRaw<{ wallet_id: string }[]>(Prisma.sql`
+          UPDATE public.wallet
+          SET balance = ${afterDecimal}::numeric,
+              updated_by = ${authUserId},
+              updated_at = NOW()
+          WHERE wallet_id = ${lockedWallet.wallet_id}
+            AND balance >= ${walletDecimal}::numeric
+          RETURNING wallet_id
+        `);
+        if (updatedWallet.length === 0) {
+          throw new BadRequestException({
+            success: false,
+            message: 'Insufficient wallet balance',
+            errors: [{ field: 'wallet_usage', message: 'Insufficient wallet balance' }],
+          });
+        }
+
+        await tx.$executeRaw(Prisma.sql`
+          INSERT INTO public.wallet_transactions (
+            wallet_id,
+            type,
+            amount,
+            currency,
+            balance_before,
+            balance_after,
+            status,
+            reference_id,
+            purpose,
+            razorpay_order_id,
+            payment_id,
+            payment_mode,
+            initiated_by,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at
+          ) VALUES (
+            ${lockedWallet.wallet_id},
+            'debit',
+            ${walletDecimal}::numeric,
+            'INR',
+            ${beforeDecimal}::numeric,
+            ${afterDecimal}::numeric,
+            'initiated',
+            ${inserted[0].bookingId},
+            'Booking payment',
+            NULL,
+            NULL,
+            'wallet',
+            ${authUserId},
+            ${authUserId},
+            ${authUserId},
+            NOW(),
+            NOW()
+          )
+        `);
+
+        await tx.$executeRaw(Prisma.sql`
+          UPDATE nest_bookings
+          SET wallet_deducted = true,
+              updated_by = ${authUserId},
+              updated_at = NOW()
+          WHERE booking_id = ${inserted[0].bookingId}::uuid
+        `);
+
+        walletDeducted = true;
       }
 
       return {
@@ -1457,21 +1655,35 @@ export class NestBookingService {
         amountPaise: payablePaise,
         isNew: true,
         shouldNotifyExpert: false,
+        walletDeducted,
       };
     }, { maxWait: 10000, timeout: 15000 });
 
     // 8. Payable amount is 0
     if (txResult.amountPaise === 0) {
-      // Normal booking with ₹0 payable (e.g. 100% coupon): no Razorpay.
+      // Normal booking with ₹0 payable (e.g. 100% coupon or full wallet payment): no Razorpay.
       // Check expert availability now: assigned if available, booked if not.
       // (Pass bookings were already finalised inside the transaction above.)
       if (!dto.is_pass_booking) {
-        await this.confirmPaymentAndAssignExpert({
-          bookingId: txResult.bookingId,
-          orderId: '',
-          paymentId: '',
-          actor: authUserId,
-        });
+        try {
+          await this.confirmPaymentAndAssignExpert({
+            bookingId: txResult.bookingId,
+            orderId: '',
+            paymentId: '',
+            actor: authUserId,
+          });
+        } catch (err) {
+          if (txResult.walletDeducted) {
+            await this.releaseWalletReservation(txResult.bookingId, authUserId, true).catch(
+              (releaseErr) => {
+                this.logger.error(
+                  `Failed to release wallet reservation for booking ${txResult.bookingId}: ${releaseErr instanceof Error ? releaseErr.message : String(releaseErr)}`,
+                );
+              },
+            );
+          }
+          throw err;
+        }
       } else if (txResult.shouldNotifyExpert && txResult.expertId) {
         // Non-blocking push strictly after pass booking transaction commits
         void this.notifyExpertNewBooking(
@@ -1505,7 +1717,28 @@ export class NestBookingService {
       };
     }
 
-    // 5. Create Razorpay order OUTSIDE the DB transaction
+    // 5. Re-check if another concurrent request already saved a Razorpay order ID for this booking
+    const preOrderRows = await this.prisma.$queryRaw<{ orderId: string | null }[]>(Prisma.sql`
+      SELECT NULLIF(trim(COALESCE(razorpay_order_id, '')), '') AS "orderId"
+      FROM nest_bookings
+      WHERE booking_id = ${txResult.bookingId}::uuid
+      LIMIT 1
+    `);
+    const existingOrderBeforeCreate = preOrderRows[0]?.orderId ?? null;
+    if (existingOrderBeforeCreate) {
+      const details = await this.getBookingDetailsSnapshot(txResult.bookingId);
+      return {
+        ...details,
+        table_id: txResult.bookingId,
+        payment_required: true,
+        razorpay_order_id: existingOrderBeforeCreate,
+        razorpay_key_id: this.razorpayService.getKeyId(),
+        amount: txResult.amountPaise,
+        currency: 'INR',
+      };
+    }
+
+    // Create Razorpay order OUTSIDE the DB transaction
     const receipt = `nb_${txResult.bookingId.replace(/-/g, '').slice(0, 32)}`;
     let orderResult: { orderId: string; amount: number; currency: string };
     try {
@@ -1516,17 +1749,51 @@ export class NestBookingService {
         notes: { booking_id: txResult.bookingId },
       });
     } catch (err) {
-      // 7. Mark booking failed on Razorpay order error (never paid, never confirmed)
+      // 7. Only release/fail if no other concurrent request saved a valid Razorpay order ID (or payment)
       try {
-        await this.prisma.$executeRaw(Prisma.sql`
-          UPDATE nest_bookings
-          SET status = false,
-              status_label = ${BOOKING_STATUS.FAILED},
-              payment_status = false,
-              updated_by = ${authUserId},
-              updated_at = NOW()
+        const latestRows = await this.prisma.$queryRaw<{
+          orderId: string | null;
+          paymentStatus: boolean;
+        }[]>(Prisma.sql`
+          SELECT NULLIF(trim(COALESCE(razorpay_order_id, '')), '') AS "orderId",
+                 COALESCE(payment_status, false)                    AS "paymentStatus"
+          FROM nest_bookings
           WHERE booking_id = ${txResult.bookingId}::uuid
+          LIMIT 1
         `);
+        const latest = latestRows[0];
+        if (latest?.orderId) {
+          this.logger.warn(
+            `createOrder failed for booking ${txResult.bookingId}, but another request already saved order ${latest.orderId}; reusing existing order`,
+          );
+          const details = await this.getBookingDetailsSnapshot(txResult.bookingId);
+          return {
+            ...details,
+            table_id: txResult.bookingId,
+            payment_required: true,
+            razorpay_order_id: latest.orderId,
+            razorpay_key_id: this.razorpayService.getKeyId(),
+            amount: txResult.amountPaise,
+            currency: 'INR',
+          };
+        }
+        if (!latest?.paymentStatus) {
+          if (txResult.walletDeducted) {
+            await this.releaseWalletReservation(txResult.bookingId, authUserId, true, true);
+          } else {
+            await this.prisma.$executeRaw(Prisma.sql`
+              UPDATE nest_bookings
+              SET status = false,
+                  status_label = ${BOOKING_STATUS.FAILED},
+                  payment_status = false,
+                  updated_by = ${authUserId},
+                  updated_at = NOW()
+              WHERE booking_id = ${txResult.bookingId}::uuid
+                AND (razorpay_order_id IS NULL OR trim(razorpay_order_id) = '')
+                AND COALESCE(payment_status, false) = false
+            `);
+          }
+        }
       } catch (updateErr) {
         this.logger.error(
           `Failed to mark booking ${txResult.bookingId} as failed: ${updateErr instanceof Error ? updateErr.message : String(updateErr)
@@ -1536,21 +1803,57 @@ export class NestBookingService {
       throw err;
     }
 
-    // 6. Save Razorpay order ID in nest_bookings.razorpay_order_id
-    await this.prisma.$executeRaw(Prisma.sql`
-      UPDATE nest_bookings
-      SET razorpay_order_id = ${orderResult.orderId},
-          updated_by = ${authUserId},
-          updated_at = NOW()
-      WHERE booking_id = ${txResult.bookingId}::uuid
-    `);
+    // 6. Atomically save razorpay_order_id on nest_bookings and wallet_transactions inside ONE transaction
+    // Only writes when razorpay_order_id IS NULL so concurrent requests never overwrite an existing order ID.
+    const persistedOrderId = await this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<{ orderId: string | null }[]>(Prisma.sql`
+        SELECT NULLIF(trim(COALESCE(razorpay_order_id, '')), '') AS "orderId"
+        FROM nest_bookings
+        WHERE booking_id = ${txResult.bookingId}::uuid
+        FOR UPDATE
+      `);
+
+      const currentOrderId = locked[0]?.orderId ?? null;
+      if (currentOrderId) {
+        return currentOrderId;
+      }
+
+      await tx.$executeRaw(Prisma.sql`
+        UPDATE nest_bookings
+        SET razorpay_order_id = ${orderResult.orderId},
+            updated_by = ${authUserId},
+            updated_at = NOW()
+        WHERE booking_id = ${txResult.bookingId}::uuid
+          AND (razorpay_order_id IS NULL OR trim(razorpay_order_id) = '')
+      `);
+
+      if (txResult.walletDeducted) {
+        await tx.$executeRaw(Prisma.sql`
+          UPDATE public.wallet_transactions
+          SET razorpay_order_id = ${orderResult.orderId},
+              updated_by = ${authUserId},
+              updated_at = NOW()
+          WHERE id = (
+            SELECT id
+            FROM public.wallet_transactions
+            WHERE reference_id = ${txResult.bookingId}
+              AND type = 'debit'
+              AND status = 'initiated'
+            ORDER BY created_at DESC
+            LIMIT 1
+          )
+        `);
+      }
+
+      return orderResult.orderId;
+    }, { maxWait: 10000, timeout: 15000 });
 
     const details = await this.getBookingDetailsSnapshot(txResult.bookingId);
     return {
       ...details,
       table_id: txResult.bookingId,
       payment_required: true,
-      razorpay_order_id: orderResult.orderId,
+      razorpay_order_id: persistedOrderId,
       razorpay_key_id: this.razorpayService.getKeyId(),
       amount: txResult.amountPaise,
       currency: 'INR',
@@ -1977,6 +2280,133 @@ export class NestBookingService {
     });
   }
 
+  /**
+   * Lists unpaid bookings that still have a reserved wallet debit older than expiryMinutes.
+   * Intentionally does NOT require razorpay_order_id so crashes before saving order_id are also recovered.
+   */
+  async listExpiredWalletReservations(
+    expiryMinutes = WALLET_RESERVATION_EXPIRY_MINUTES,
+    limit = 50,
+    offset = 0,
+  ): Promise<{ bookingId: string; orderId: string | null; createdAt: Date }[]> {
+    return this.prisma.$queryRaw<{ bookingId: string; orderId: string | null; createdAt: Date }[]>(Prisma.sql`
+      SELECT booking_id::text                                  AS "bookingId",
+             NULLIF(trim(COALESCE(razorpay_order_id, '')), '') AS "orderId",
+             created_at                                        AS "createdAt"
+      FROM nest_bookings
+      WHERE status = false
+        AND COALESCE(payment_status, false) = false
+        AND COALESCE(is_pass_booking, false) = false
+        AND COALESCE(wallet_deducted, false) = true
+        AND lower(trim(COALESCE(status_label, ''))) IN ('pending payment', 'pending', 'failed')
+        AND created_at < NOW() - (${expiryMinutes}::int * interval '1 minute')
+      ORDER BY created_at ASC, booking_id ASC
+      LIMIT ${limit}
+      OFFSET ${offset}
+    `);
+  }
+
+  /**
+   * Safely restores a single reserved wallet debit (status = 'initiated' -> 'reversed') for an unpaid booking.
+   * Idempotent: never restores the same transaction twice, never restores multiple rows for one amount,
+   * never restores paid bookings, and (when requireMissingOrderId is true) never reverses if a Razorpay
+   * order ID is already attached.
+   */
+  async releaseWalletReservation(
+    bookingId: string,
+    actor: string,
+    markBookingFailed: boolean,
+    requireMissingOrderId = false,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const bookingRows = await tx.$queryRaw<{
+        paymentStatus: boolean;
+        walletDeducted: boolean;
+        orderId: string | null;
+      }[]>(Prisma.sql`
+        SELECT COALESCE(payment_status, false)                   AS "paymentStatus",
+               COALESCE(wallet_deducted, false)                  AS "walletDeducted",
+               NULLIF(trim(COALESCE(razorpay_order_id, '')), '') AS "orderId"
+        FROM nest_bookings
+        WHERE booking_id = ${bookingId}::uuid
+        FOR UPDATE
+      `);
+
+      const booking = bookingRows[0];
+      if (!booking || booking.paymentStatus || !booking.walletDeducted) {
+        return false;
+      }
+      if (requireMissingOrderId && booking.orderId) {
+        return false;
+      }
+
+      const reversedRows = await tx.$queryRaw<{
+        id: string;
+        wallet_id: string;
+        amount: string;
+      }[]>(Prisma.sql`
+        UPDATE public.wallet_transactions
+        SET status = 'reversed',
+            updated_by = ${actor},
+            updated_at = NOW()
+        WHERE id = (
+          SELECT id
+          FROM public.wallet_transactions
+          WHERE reference_id = ${bookingId}
+            AND type = 'debit'
+            AND status = 'initiated'
+          ORDER BY created_at DESC
+          LIMIT 1
+        )
+          AND status = 'initiated'
+        RETURNING id::text AS id, wallet_id, amount::text AS amount
+      `);
+
+      if (reversedRows.length === 0) {
+        return false;
+      }
+
+      const txRow = reversedRows[0];
+      await tx.$queryRaw(Prisma.sql`
+        SELECT wallet_id
+        FROM public.wallet
+        WHERE wallet_id = ${txRow.wallet_id}
+        FOR UPDATE
+      `);
+
+      await tx.$executeRaw(Prisma.sql`
+        UPDATE public.wallet
+        SET balance = balance + ${txRow.amount}::numeric,
+            updated_by = ${actor},
+            updated_at = NOW()
+        WHERE wallet_id = ${txRow.wallet_id}
+      `);
+
+      if (markBookingFailed) {
+        await tx.$executeRaw(Prisma.sql`
+          UPDATE nest_bookings
+          SET wallet_deducted = false,
+              status = false,
+              status_label = ${BOOKING_STATUS.FAILED},
+              payment_status = false,
+              updated_by = ${actor},
+              updated_at = NOW()
+          WHERE booking_id = ${bookingId}::uuid
+        `);
+      } else {
+        await tx.$executeRaw(Prisma.sql`
+          UPDATE nest_bookings
+          SET wallet_deducted = false,
+              updated_by = ${actor},
+              updated_at = NOW()
+          WHERE booking_id = ${bookingId}::uuid
+        `);
+      }
+
+      return true;
+    }, { maxWait: 10000, timeout: 15000 });
+  }
+
   private async confirmPaymentAndAssignExpert(input: {
 
     bookingId: string;
@@ -2031,7 +2461,9 @@ export class NestBookingService {
           surgeFee: number;
           cgst: number;
           sgst: number;
+          isWalletUsed: boolean;
           walletUsage: number;
+          walletDeducted: boolean;
           isPassBooking: boolean;
           passId: string | null;
           nestPassBookingId: string | null;
@@ -2061,7 +2493,9 @@ export class NestBookingService {
                COALESCE(surge_fee, 0)::float8                                                 AS "surgeFee",
                COALESCE(cgst, 0)::float8                                                      AS cgst,
                COALESCE(sgst, 0)::float8                                                      AS sgst,
+               COALESCE(is_wallet_used, false)                                                AS "isWalletUsed",
                COALESCE(wallet_usage, 0)::float8                                              AS "walletUsage",
+               COALESCE(wallet_deducted, false)                                               AS "walletDeducted",
                COALESCE(is_pass_booking, false)                                               AS "isPassBooking",
                pass_id                                                                        AS "passId",
                nest_pass_booking_id                                                           AS "nestPassBookingId",
@@ -2134,9 +2568,59 @@ export class NestBookingService {
         };
       }
 
-      // First-time payment confirmation writes (pass decrement & coupon usage; wallet deduction intentionally disabled)
+      // First-time payment confirmation writes (pass decrement, wallet tx confirmation & coupon usage)
       let passUpdated = b.passUpdated;
+      let walletDeducted = b.walletDeducted;
       if (!b.paymentStatus) {
+        if (b.isWalletUsed && toPaise(b.walletUsage) > 0) {
+          const walletTxRows = await tx.$queryRaw<{ id: string; status: string }[]>(Prisma.sql`
+            SELECT id::text AS id, status
+            FROM public.wallet_transactions
+            WHERE reference_id = ${b.bookingId}
+              AND type = 'debit'
+            ORDER BY created_at DESC
+            LIMIT 1
+            FOR UPDATE
+          `);
+          const walletTx = walletTxRows[0];
+          if (!walletTx) {
+            this.logger.error(
+              `Missing wallet debit transaction for wallet booking=${b.bookingId} orderId=${orderId} paymentId=${paymentId}`,
+            );
+            throw new ConflictException({
+              success: false,
+              message: 'Wallet reservation not found for this booking. Please contact support.',
+              errors: [],
+            });
+          }
+
+          if (walletTx.status === 'reversed') {
+            this.logger.error(
+              `Late payment received after wallet reservation reversal: booking=${b.bookingId} orderId=${orderId} paymentId=${paymentId} walletUsage=${b.walletUsage}`,
+            );
+            throw new ConflictException({
+              success: false,
+              message:
+                'Wallet reservation for this booking has already been reversed. Payment requires manual review.',
+              errors: [],
+            });
+          }
+
+          if (walletTx.status === 'initiated') {
+            await tx.$executeRaw(Prisma.sql`
+              UPDATE public.wallet_transactions
+              SET status = 'paid',
+                  razorpay_order_id = COALESCE(${b.razorpayOrderId || orderId || null}, razorpay_order_id),
+                  payment_id = ${paymentId ? paymentId.slice(0, 30) : null},
+                  updated_by = ${actor},
+                  updated_at = NOW()
+              WHERE id = ${walletTx.id}::uuid
+                AND status = 'initiated'
+            `);
+          }
+          walletDeducted = true;
+        }
+
         if (b.isPassBooking && b.nestPassBookingId && !b.passUpdated) {
           const passRows = await tx.$queryRaw<
             { booking_id: string; remaining_visits: number | null }[]
@@ -2270,7 +2754,7 @@ export class NestBookingService {
             payment_status = true,
             confirmed_at = COALESCE(confirmed_at, NOW()),
             confirmation_done = true,
-            wallet_deducted = false,
+            wallet_deducted = ${walletDeducted},
             pass_updated = ${passUpdated},
             expert_id = ${finalExpertId || null},
             expert_name = ${finalExpertName || null},

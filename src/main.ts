@@ -148,7 +148,7 @@ async function bootstrap() {
 
   // 0. Capture unmodified raw Buffer ONLY for Razorpay webhook signature verification
   app.use(
-    ['/razorpay/webhook', '/webhook/razorpay'],
+    ['/razorpay/webhook', '/webhook/razorpay', '/razorpay/pass-webhook'],
     express.raw({ type: 'application/json', limit: '100kb' }),
   );
 

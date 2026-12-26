@@ -6,6 +6,8 @@ import { RazorpayService } from '../razorpay/razorpay.service';
 import { NestBookingService } from './nest-booking.service';
 
 const BATCH_SIZE = 50;
+const MAX_EXPIRY_BATCHES = 10;
+const STALE_AUTHORIZED_WARN_MS = 24 * 60 * 60 * 1000;
 const MIN_AGE_MINUTES = 1; // give the normal /verifypayment flow a head start
 const MAX_AGE_HOURS = 24; // stop checking very old unpaid bookings
 
@@ -21,6 +23,7 @@ interface PendingBooking {
 export class NestBookingPaymentReconcileJob {
     private readonly logger = new Logger(NestBookingPaymentReconcileJob.name);
     private running = false; // prevents two runs overlapping in the same process
+    private readonly loggedStaleAuthorized = new Set<string>();
 
     constructor(
         @Inject(PrismaService) private readonly prisma: PrismaService,
@@ -67,7 +70,75 @@ export class NestBookingPaymentReconcileJob {
                 }
             }
         } finally {
+            try {
+                await this.releaseExpiredWalletReservations();
+            } catch (err) {
+                this.logger.error(
+                    `Expired wallet reservation sweep failed: ${err instanceof Error ? err.message : String(err)}`,
+                );
+            }
             this.running = false;
+        }
+    }
+
+    private async releaseExpiredWalletReservations(): Promise<void> {
+        let offset = 0;
+
+        for (let batch = 0; batch < MAX_EXPIRY_BATCHES; batch++) {
+            const expired = await this.bookingService.listExpiredWalletReservations(
+                30,
+                BATCH_SIZE,
+                offset,
+            );
+            if (expired.length === 0) return;
+
+            let skippedCount = 0;
+            for (const b of expired) {
+                try {
+                    if (b.orderId) {
+                        const payments = await this.razorpay.fetchOrderPayments(b.orderId);
+                        const hasCaptured = payments.some((p) => p.status.toLowerCase() === 'captured');
+                        const hasAuthorized = payments.some((p) => p.status.toLowerCase() === 'authorized');
+
+                        if (hasCaptured || hasAuthorized) {
+                            skippedCount += 1;
+                            if (
+                                hasAuthorized &&
+                                !hasCaptured &&
+                                b.createdAt &&
+                                Date.now() - new Date(b.createdAt).getTime() > STALE_AUTHORIZED_WARN_MS &&
+                                !this.loggedStaleAuthorized.has(b.bookingId)
+                            ) {
+                                this.loggedStaleAuthorized.add(b.bookingId);
+                                this.logger.warn(
+                                    `Authorized Razorpay payment uncaptured for >24h on booking ${b.bookingId} (orderId=${b.orderId}); wallet reservation kept active for manual review`,
+                                );
+                            }
+                            continue; // Never restore if Razorpay has a captured or authorized payment
+                        }
+                    }
+
+                    const released = await this.bookingService.releaseWalletReservation(
+                        b.bookingId,
+                        'payment_reconcile_job',
+                        true,
+                    );
+                    if (released) {
+                        this.loggedStaleAuthorized.delete(b.bookingId);
+                        this.logger.log(`Released expired wallet reservation for booking ${b.bookingId}`);
+                    } else {
+                        skippedCount += 1;
+                    }
+                } catch (err) {
+                    skippedCount += 1;
+                    this.logger.error(
+                        `Wallet reservation release failed for booking ${b.bookingId}: ${err instanceof Error ? err.message : String(err)}`,
+                    );
+                }
+            }
+
+            if (expired.length < BATCH_SIZE) return;
+            offset += skippedCount;
         }
     }
 
