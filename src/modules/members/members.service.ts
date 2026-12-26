@@ -71,7 +71,7 @@ export class MembersService {
     const referredByCode = rawReferral && rawReferral.trim().length > 0 ? rawReferral.trim() : null;
 
     // 4. Persist to database (Audit fields createdBy/updatedBy default to null for public self-registration)
-    const createdUser = await this.userRepository.createMember({
+    const createdUser = await this.userRepository.createMemberWithWallet({
       name: dto.name,
       email: dto.email,
       phoneNumber: dto.phoneNumber,

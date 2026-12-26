@@ -1,4 +1,5 @@
 import { Injectable, Inject } from '@nestjs/common';
+import * as crypto from 'crypto';
 import { PrismaService } from './prisma.service';
 import type { UserMaster } from '../generated/prisma/client';
 
@@ -153,6 +154,62 @@ export class UserMasterRepository {
         createdBy: data.createdBy ?? null,
         updatedBy: data.updatedBy ?? null,
       },
+    });
+  }
+
+  /**
+   * Inserts a new member into user_masters and creates their initial wallet (INR 50.00)
+   * atomically inside a single Prisma transaction.
+   * Reuses the same member creation fields and defaults as createMember().
+   */
+  async createMemberWithWallet(data: {
+    name: string;
+    email: string;
+    phoneNumber: string;
+    password: string;
+    referralCode: string;
+    referredByCode?: string | null;
+    fcmToken?: string | null;
+    status?: boolean;
+    createdBy?: string | null;
+    updatedBy?: string | null;
+  }): Promise<UserMaster> {
+    return this.prisma.$transaction(async (tx) => {
+      const createdUser = await tx.userMaster.create({
+        data: {
+          name: data.name,
+          email: data.email,
+          phoneNumber: data.phoneNumber,
+          password: data.password,
+          referralCode: data.referralCode,
+          referredByCode: data.referredByCode ?? null,
+          fcmToken: data.fcmToken ?? null,
+          status: data.status ?? true,
+          isHaatzaEmployee: false,
+          isSeller: false,
+          isNestExpert: false,
+          isReseller: false,
+          isGSTRegistered: false,
+          createdBy: data.createdBy ?? null,
+          updatedBy: data.updatedBy ?? null,
+        },
+      });
+
+      const walletId = `WALLET${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
+
+      await tx.wallet.create({
+        data: {
+          wallet_id: walletId,
+          user_id: createdUser.userId,
+          balance: '50.00',
+          currency: 'INR',
+          status: true,
+          created_by: data.createdBy ?? null,
+          updated_by: data.updatedBy ?? null,
+        },
+      });
+
+      return createdUser;
     });
   }
 

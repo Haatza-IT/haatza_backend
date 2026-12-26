@@ -29,7 +29,16 @@ export class MemberAuthGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest<AuthenticatedMemberRequest>();
     const authHeader = request.headers['authorization'];
-    const rawHeader = Array.isArray(authHeader) ? authHeader[0] : authHeader;
+    const rawAuthHeader = Array.isArray(authHeader) ? authHeader[0] : authHeader;
+    const xAccessTokenHeader = request.headers['x-access-token'];
+    const rawXAccessToken = Array.isArray(xAccessTokenHeader)
+      ? xAccessTokenHeader[0]
+      : xAccessTokenHeader;
+
+    const rawHeader =
+      rawAuthHeader && typeof rawAuthHeader === 'string' && rawAuthHeader.trim()
+        ? rawAuthHeader
+        : rawXAccessToken;
 
     if (!rawHeader || typeof rawHeader !== 'string' || !rawHeader.trim()) {
       throw new UnauthorizedException({

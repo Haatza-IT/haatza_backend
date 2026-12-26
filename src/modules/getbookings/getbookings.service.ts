@@ -26,7 +26,7 @@ export class GetBookingsService {
           s.user_name         AS customer_name,
           s.user_phone_number AS customer_phone,
           INITCAP(s.service_type) AS service_type,
-          COALESCE(NULLIF(s.society_name, ''), s.locality) AS area,
+          COALESCE(NULLIF(s.locality, ''), s.society_name) AS area,
           s.service_date::text AS scheduled_date,
           s.service_time::text AS scheduled_time,
           (s.duration_minutes / 60.0)::float8 AS duration_hours,
@@ -143,6 +143,7 @@ export class GetBookingsService {
         OR s.user_phone_number ILIKE ${like}
         OR s.user_address ILIKE ${like}
         OR s.society_name ILIKE ${like}
+        OR s.locality ILIKE ${like}
       )`);
     }
     if (q.fromDate) conds.push(Prisma.sql`s.service_date >= ${q.fromDate}::date`);

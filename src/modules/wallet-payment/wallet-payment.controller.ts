@@ -6,8 +6,10 @@ import {
   Inject,
   Post,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { MemberAuthGuard } from '../../common/guards/member-auth.guard';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { WalletPaymentService } from './wallet-payment.service';
 import {
@@ -24,6 +26,7 @@ import type {
 } from './interfaces/wallet-payment.interface';
 
 @Controller('api/wallet-payment')
+@UseGuards(MemberAuthGuard)
 export class WalletPaymentController {
   constructor(
     @Inject(WalletPaymentService)
