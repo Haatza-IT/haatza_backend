@@ -7,7 +7,7 @@ export const getBookingsFilterSchema = z
         search: z.string().trim().max(100).optional(),
         fromDate: z.iso.date().optional(),
         toDate: z.iso.date().optional(),
-        status: z.enum(['booked', 'assigned', 'ongoing', 'completed', 'cancelled']).optional(),
+        status: z.enum(['booked', 'assigned', 'rescheduled', 'ongoing', 'completed', 'cancelled']).optional(),
         serviceType: z.enum(['instant', 'scheduled']).optional(),
         slaAlert: z.enum(['on_time', 'sla_risk']).optional(),
         duration: z.coerce.number().int().min(1).max(4).optional(), // hours

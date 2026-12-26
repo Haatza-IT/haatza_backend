@@ -9,16 +9,16 @@ const INSTANT_SLA_MIN = 15;
 
 @Injectable()
 export class GetBookingsService {
-    constructor(@Inject(PrismaService) private readonly prisma: PrismaService) { }
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) { }
 
-    async getBookings(query: GetBookingsFilter) {
-        const { page, limit } = query;
-        const offset = (page - 1) * limit;
-        const base = this.baseQuery();
-        const where = this.buildWhere(query);
+  async getBookings(query: GetBookingsFilter) {
+    const { page, limit } = query;
+    const offset = (page - 1) * limit;
+    const base = this.baseQuery();
+    const where = this.buildWhere(query);
 
-        const [bookings, countRows] = await Promise.all([
-            this.prisma.$queryRaw<any[]>(Prisma.sql`
+    const [bookings, countRows] = await Promise.all([
+      this.prisma.$queryRaw<any[]>(Prisma.sql`
         ${base}
         SELECT
           s.booking_id::text AS booking_id,
@@ -42,27 +42,27 @@ export class GetBookingsService {
         ORDER BY s.created_at DESC, s.booking_id DESC
         LIMIT ${limit} OFFSET ${offset}
       `),
-            this.prisma.$queryRaw<{ total: number }[]>(Prisma.sql`
+      this.prisma.$queryRaw<{ total: number }[]>(Prisma.sql`
         ${base}
         SELECT COUNT(*)::int AS total FROM sla s WHERE ${where}
       `),
-        ]);
+    ]);
 
-        const totalRecords = countRows[0]?.total ?? 0;
-        return {
-            bookings,
-            pagination: {
-                currentPage: page,
-                limit,
-                totalRecords,
-                totalPages: Math.ceil(totalRecords / limit),
-            },
-        };
-    }
+    const totalRecords = countRows[0]?.total ?? 0;
+    return {
+      bookings,
+      pagination: {
+        currentPage: page,
+        limit,
+        totalRecords,
+        totalPages: Math.ceil(totalRecords / limit),
+      },
+    };
+  }
 
-    // SLA is calculated inside the database, so filters work before pagination
-    baseQuery(): Prisma.Sql {
-        return Prisma.sql`
+  // SLA is calculated inside the database, so filters work before pagination
+  baseQuery(): Prisma.Sql {
+    return Prisma.sql`
       WITH b AS (
         SELECT
           nb.*,
@@ -72,8 +72,7 @@ export class GetBookingsService {
             WHEN 'assigned' THEN 'assigned'
             WHEN 'on the way' THEN 'assigned'
             WHEN 'arrived' THEN 'assigned'
-            WHEN 'rescheduled' THEN
-              CASE WHEN COALESCE(nb.expert_id, '') = '' THEN 'booked' ELSE 'assigned' END
+            WHEN 'rescheduled' THEN 'rescheduled'
             WHEN 'ongoing' THEN 'ongoing'
             WHEN 'completed' THEN 'completed'
             WHEN 'cancelled' THEN 'cancelled'
@@ -95,7 +94,7 @@ export class GetBookingsService {
               THEN b.created_at
             ELSE b.requested_at
           END AS sla_start,
-          COALESCE(b.arrived_at, b.started_time) AS reached_at,
+          COALESCE(b.arrived_at, CASE WHEN b.screen_status = 'ongoing' THEN b.started_time END) AS reached_at,
           CASE WHEN b.service_type = 'instant'
             THEN ${INSTANT_SLA_MIN}::int ELSE ${SCHEDULED_SLA_MIN}::int
           END AS sla_limit_minutes
@@ -105,7 +104,7 @@ export class GetBookingsService {
       e AS (
         SELECT
           t.*,
-          (t.screen_status IN ('booked', 'assigned')
+          (t.screen_status IN ('booked', 'assigned', 'rescheduled')
             OR (t.screen_status = 'ongoing' AND t.reached_at IS NOT NULL)) AS sla_applies,
           GREATEST(
             FLOOR(EXTRACT(EPOCH FROM (COALESCE(t.reached_at, NOW()) - t.sla_start))),
@@ -130,33 +129,33 @@ export class GetBookingsService {
         FROM e
       )
     `;
-    }
+  }
 
-    private buildWhere(q: GetBookingsFilter): Prisma.Sql {
-        const conds: Prisma.Sql[] = [Prisma.sql`TRUE`];
+  private buildWhere(q: GetBookingsFilter): Prisma.Sql {
+    const conds: Prisma.Sql[] = [Prisma.sql`TRUE`];
 
-        if (q.search) {
-            const text = q.search.replace(/^#/, '').replace(/[\\%_]/g, '\\$&');
-            const like = `%${text}%`;
-            conds.push(Prisma.sql`(
+    if (q.search) {
+      const text = q.search.replace(/^#/, '').replace(/[\\%_]/g, '\\$&');
+      const like = `%${text}%`;
+      conds.push(Prisma.sql`(
         s.booking_id::text ILIKE ${like}
         OR s.user_name ILIKE ${like}
         OR s.user_phone_number ILIKE ${like}
         OR s.user_address ILIKE ${like}
         OR s.society_name ILIKE ${like}
       )`);
-        }
-        if (q.fromDate) conds.push(Prisma.sql`s.service_date >= ${q.fromDate}::date`);
-        if (q.toDate) conds.push(Prisma.sql`s.service_date <= ${q.toDate}::date`);
-        if (q.status) conds.push(Prisma.sql`s.screen_status = ${q.status}`);
-        if (q.serviceType) conds.push(Prisma.sql`s.service_type = ${q.serviceType}`);
-        if (q.slaAlert) {
-            const alert = q.slaAlert === 'sla_risk' ? 'SLA Risk' : 'On Time';
-            conds.push(Prisma.sql`s.sla_alert = ${alert}`);
-        }
-        if (q.duration) conds.push(Prisma.sql`s.duration_minutes = ${q.duration * 60}`);
-        if (q.societyId) conds.push(Prisma.sql`s.society_id = ${q.societyId}::bigint`);
-
-        return Prisma.join(conds, ' AND ');
     }
+    if (q.fromDate) conds.push(Prisma.sql`s.service_date >= ${q.fromDate}::date`);
+    if (q.toDate) conds.push(Prisma.sql`s.service_date <= ${q.toDate}::date`);
+    if (q.status) conds.push(Prisma.sql`s.screen_status = ${q.status}`);
+    if (q.serviceType) conds.push(Prisma.sql`s.service_type = ${q.serviceType}`);
+    if (q.slaAlert) {
+      const alert = q.slaAlert === 'sla_risk' ? 'SLA Risk' : 'On Time';
+      conds.push(Prisma.sql`s.sla_alert = ${alert}`);
+    }
+    if (q.duration) conds.push(Prisma.sql`s.duration_minutes = ${q.duration * 60}`);
+    if (q.societyId) conds.push(Prisma.sql`s.society_id = ${q.societyId}::bigint`);
+
+    return Prisma.join(conds, ' AND ');
+  }
 }
