@@ -32,7 +32,7 @@ export class GetBookingsService {
           (s.duration_minutes / 60.0)::float8 AS duration_hours,
           s.rating::float8       AS rating,
           s.total_amount::float8 AS amount,
-          CASE WHEN s.payment_status OR s.is_pass_booking
+          CASE WHEN s.payment_status OR (s.is_pass_booking AND s.screen_status <> 'pending payment')
             THEN 'Paid' ELSE 'Unpaid' END AS payment_status,
           INITCAP(s.screen_status) AS status,
           s.sla_alert,
@@ -73,6 +73,7 @@ export class GetBookingsService {
             WHEN 'on the way' THEN 'assigned'
             WHEN 'arrived' THEN 'assigned'
             WHEN 'rescheduled' THEN 'rescheduled'
+            WHEN 'pending payment' THEN 'pending payment'
             WHEN 'ongoing' THEN 'ongoing'
             WHEN 'completed' THEN 'completed'
             WHEN 'cancelled' THEN 'cancelled'
@@ -148,7 +149,10 @@ export class GetBookingsService {
     }
     if (q.fromDate) conds.push(Prisma.sql`s.service_date >= ${q.fromDate}::date`);
     if (q.toDate) conds.push(Prisma.sql`s.service_date <= ${q.toDate}::date`);
-    if (q.status) conds.push(Prisma.sql`s.screen_status = ${q.status}`);
+    if (q.status) {
+      const status = q.status === 'pending_payment' ? 'pending payment' : q.status;
+      conds.push(Prisma.sql`s.screen_status = ${status}`);
+    }
     if (q.serviceType) conds.push(Prisma.sql`s.service_type = ${q.serviceType}`);
     if (q.slaAlert) {
       const alert = q.slaAlert === 'sla_risk' ? 'SLA Risk' : 'On Time';

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 const optionalText = (max: number) => z.string().trim().max(max).optional();
+const tableId = z.string().trim().uuid();
 
 export const createUserAddressSchema = z.object({
   userId: z.string().trim().min(1).max(50),
@@ -31,3 +32,14 @@ export const checkUserAddressQuerySchema = z.object({
 });
 
 export type CheckUserAddressQuery = z.infer<typeof checkUserAddressQuerySchema>;
+
+export const modifyUserAddressSchema = createUserAddressSchema.extend({ tableId });
+
+export type ModifyUserAddressInput = z.infer<typeof modifyUserAddressSchema>;
+
+export const deleteUserAddressQuerySchema = z.object({
+  tableId,
+  userId: z.string().trim().min(1).max(50),
+});
+
+export type DeleteUserAddressQuery = z.infer<typeof deleteUserAddressQuerySchema>;

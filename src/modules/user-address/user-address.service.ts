@@ -1,8 +1,9 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { CreateUserAddressInput } from './user-address.schema';
+import { CreateUserAddressInput, ModifyUserAddressInput } from './user-address.schema';
 
 export interface UserAddressItem {
+  tableId: string;
   userId: string;
   fullName: string | null;
   phoneNumber: string | null;
@@ -28,7 +29,7 @@ export interface UserAddressItem {
 
 @Injectable()
 export class UserAddressService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) { }
 
   async create(input: CreateUserAddressInput): Promise<{ success: boolean; message: string }> {
     const user = await this.prisma.userMaster.findUnique({
@@ -87,6 +88,7 @@ export class UserAddressService {
     });
 
     const data: UserAddressItem[] = rows.map((r) => ({
+      tableId: r.table_id,
       userId: r.user_id,
       fullName: r.full_name,
       phoneNumber: r.phone_number,
@@ -115,5 +117,51 @@ export class UserAddressService {
       message: data.length > 0 ? 'Addresses fetched successfully' : 'No addresses found',
       data,
     };
+  }
+
+  async modify(input: ModifyUserAddressInput): Promise<{ success: boolean; message: string }> {
+    // Matches on both ids, so a user can only change their own address
+    const { count } = await this.prisma.user_address.updateMany({
+      where: { table_id: input.tableId, user_id: input.userId },
+      data: {
+        full_name: input.fullName,
+        phone_number: input.phoneNumber,
+        society_id: input.societyId,
+        address: input.address,
+        city: input.city,
+        state: input.state,
+        pincode: input.pincode,
+        country: input.country,
+        territory: input.territory,
+        locality: input.locality, // omitted = keep the stored value
+        address_type: input.addressType,
+        landmark: input.landmark,
+        latitude: input.latitude,
+        longitude: input.longitude,
+        flat_no_floor_no: input.flatNoFloorNo,
+        building_tower_name: input.buildingTowerName,
+        user_email: input.userEmail,
+        darkhouse_id: input.darkhouseId,
+        updated_by: input.userId,
+      },
+    });
+
+    if (count === 0) {
+      throw new NotFoundException('Address not found');
+    }
+
+    return { success: true, message: 'Address updated successfully' };
+  }
+
+  async remove(tableId: string, userId: string): Promise<{ success: boolean; message: string }> {
+    const { count } = await this.prisma.user_address.deleteMany({
+      where: { table_id: tableId, user_id: userId },
+    });
+
+    if (count === 0) {
+      throw new NotFoundException('Address not found');
+    }
+
+    return { success: true, message: 'Address deleted successfully' };
   }
 }

@@ -77,7 +77,7 @@ export class GetBookingDetailsService {
             booking_id: b.booking_id,
             display_id: b.display_id,
             table_id: b.table_id,
-            status: b.screen_status.charAt(0).toUpperCase() + b.screen_status.slice(1),
+            status: b.screen_status.replace(/\b\w/g, (c: string) => c.toUpperCase()),
             service_type: b.service_type,
             schedule: {
                 date: b.scheduled_date,
@@ -105,7 +105,7 @@ export class GetBookingDetailsService {
                 ? { id: b.expert_id, name: b.expert_name, phone: b.expert_phone, photo: b.expert_photo }
                 : null,
             payment: {
-                status: b.payment_status || b.is_pass_booking ? 'Paid' : 'Unpaid',
+                status: b.payment_status || (b.is_pass_booking && b.screen_status !== 'pending payment') ? 'Paid' : 'Unpaid',
                 method: b.payment_method,
                 payment_id: b.payment_id,
                 extended_payment_id: b.extended_payment_id,
