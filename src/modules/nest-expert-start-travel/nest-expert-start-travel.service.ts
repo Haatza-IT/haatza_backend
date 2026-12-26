@@ -87,6 +87,7 @@ export class NestExpertStartTravelService {
                     status: true,
                     status_label: ON_THE_WAY,
                     travel_started_at: now,
+                    confirmation_done: true,
                     updated_by: expert.userId,
                     updated_at: now,
                 },

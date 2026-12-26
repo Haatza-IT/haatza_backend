@@ -80,7 +80,39 @@ export class AssignExpertService {
         await this.notify(expertId, bookingId, 'NEW_BOOKING_ASSIGNED',
             'New Booking Assigned', 'You have a new booking. Please check your schedule.');
 
+        // Customer "Booking Confirmed" push when an unassigned booking moves from booked to assigned
+        if (!result.previous_expert_id && result.status === 'assigned') {
+            void this.notifyCustomerConfirmed(bookingId, expertId);
+        }
+
         return result;
+    }
+
+    private async notifyCustomerConfirmed(bookingId: string, expertId: string) {
+        try {
+            const booking = await this.prisma.nest_bookings.findUnique({
+                where: { booking_id: bookingId },
+                select: { user_id: true },
+            });
+            if (!booking?.user_id) return;
+            await this.notifications.sendToCustomer(
+                booking.user_id,
+                {
+                    title: 'Booking Confirmed',
+                    body: 'Your booking has been confirmed and an expert has been assigned.',
+                    data: {
+                        type: 'BOOKING_CONFIRMED',
+                        bookingId,
+                        booking_id: bookingId,
+                        expert_id: expertId,
+                        screen: 'booking_details',
+                    },
+                },
+                { key: `booking_confirmed:customer:${bookingId}`, ttlSeconds: 7 * 24 * 60 * 60 },
+            );
+        } catch (err) {
+            this.logger.warn(`BOOKING_CONFIRMED push failed for ${bookingId}: ${err instanceof Error ? err.message : err}`);
+        }
     }
 
     private fail(message: string): never {

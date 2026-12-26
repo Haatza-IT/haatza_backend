@@ -1,7 +1,11 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { cert, getApps, initializeApp, type App } from 'firebase-admin/app';
 import { getMessaging, type Messaging } from 'firebase-admin/messaging';
+import type Redis from 'ioredis';
+import { Prisma } from '../../generated/prisma/client';
+import { PrismaService } from '../../database/prisma.service';
+import { REDIS } from '../../common/redis/redis.module';
 
 export interface SendFcmNotificationInput {
   token: string | null | undefined;
@@ -22,10 +26,17 @@ export class NotificationsService {
   private app: App | null = null;
   private messaging: Messaging | null = null;
   private missingConfigWarned = false;
+  private readonly memoryDedup = new Map<string, number>();
 
   constructor(
     @Inject(ConfigService)
     private readonly configService: ConfigService,
+    @Optional()
+    @Inject(PrismaService)
+    private readonly prisma?: PrismaService,
+    @Optional()
+    @Inject(REDIS)
+    private readonly redis?: Redis,
   ) {}
 
   private normalizePrivateKey(raw: string): string {
@@ -118,7 +129,119 @@ export class NotificationsService {
     } catch (err) {
       const reason = err instanceof Error ? err.message : 'Send failed';
       this.logger.warn(
-        `FCM notification failed (type=${stringData.type ?? 'unknown'}, booking_id=${stringData.booking_id ?? 'n/a'}): ${reason}`,
+        `FCM notification failed (type=${stringData.type ?? 'unknown'}, booking_id=${stringData.booking_id ?? stringData.bookingId ?? 'n/a'}): ${reason}`,
+      );
+      return false;
+    }
+  }
+
+  /**
+   * Acquires an atomic deduplication key in Redis (SET NX EX) with an in-memory fallback.
+   * Returns true only for the first caller within ttlSeconds. Never throws.
+   */
+  async acquireDedupKey(key: string, ttlSeconds: number): Promise<boolean> {
+    const fullKey = `notif:dedup:${key}`;
+    if (this.redis) {
+      try {
+        const res = await this.redis.set(fullKey, '1', 'EX', ttlSeconds, 'NX');
+        return res === 'OK';
+      } catch (err) {
+        this.logger.warn(
+          `Redis dedup failed for key=${key}; using in-memory fallback: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
+    const now = Date.now();
+    // Periodically prune expired entries to keep memory bounded
+    if (this.memoryDedup.size > 5000) {
+      for (const [k, exp] of this.memoryDedup.entries()) {
+        if (exp <= now) this.memoryDedup.delete(k);
+      }
+    }
+    const existingExpiry = this.memoryDedup.get(fullKey);
+    if (existingExpiry && existingExpiry > now) {
+      return false;
+    }
+    this.memoryDedup.set(fullKey, now + ttlSeconds * 1000);
+    return true;
+  }
+
+  /**
+   * Fetches customer's fcmToken from user_masters and sends a push notification.
+   * Optional dedupKey prevents duplicate sends. Never throws and never prints tokens.
+   */
+  async sendToCustomer(
+    userId: string | null | undefined,
+    input: Omit<SendFcmNotificationInput, 'token'>,
+    dedup?: { key: string; ttlSeconds: number },
+  ): Promise<boolean> {
+    const id = typeof userId === 'string' ? userId.trim() : '';
+    if (!id || !this.prisma) return false;
+
+    try {
+      if (dedup) {
+        const allowed = await this.acquireDedupKey(dedup.key, dedup.ttlSeconds);
+        if (!allowed) return false;
+      }
+
+      const customer = await this.prisma.userMaster.findUnique({
+        where: { userId: id },
+        select: { fcmToken: true },
+      });
+      const token = (customer?.fcmToken ?? '').trim();
+      if (!token) {
+        this.logger.debug(
+          `Skipping customer push (type=${input.data?.type ?? 'unknown'}): no fcmToken for user=${id}`,
+        );
+        return false;
+      }
+
+      return await this.sendToToken({ ...input, token });
+    } catch (err) {
+      this.logger.warn(
+        `Customer push failed (type=${input.data?.type ?? 'unknown'}, user=${id}): ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return false;
+    }
+  }
+
+  /**
+   * Fetches expert_fcm_token from public.user_masters via raw SQL and sends a push notification.
+   * Optional dedupKey prevents duplicate sends. Never throws and never prints tokens.
+   */
+  async sendToExpert(
+    expertId: string | null | undefined,
+    input: Omit<SendFcmNotificationInput, 'token'>,
+    dedup?: { key: string; ttlSeconds: number },
+  ): Promise<boolean> {
+    const id = typeof expertId === 'string' ? expertId.trim() : '';
+    if (!id || !this.prisma) return false;
+
+    try {
+      if (dedup) {
+        const allowed = await this.acquireDedupKey(dedup.key, dedup.ttlSeconds);
+        if (!allowed) return false;
+      }
+
+      const rows = await this.prisma.$queryRaw<{ expert_fcm_token: string | null }[]>(Prisma.sql`
+        SELECT expert_fcm_token
+        FROM public.user_masters
+        WHERE expert_id = ${id}
+        LIMIT 1
+      `);
+      const token = (rows[0]?.expert_fcm_token ?? '').trim();
+      if (!token) {
+        this.logger.debug(
+          `Skipping expert push (type=${input.data?.type ?? 'unknown'}): no expert_fcm_token for expert=${id}`,
+        );
+        return false;
+      }
+
+      return await this.sendToToken({ ...input, token });
+    } catch (err) {
+      this.logger.warn(
+        `Expert push failed (type=${input.data?.type ?? 'unknown'}, expert=${id}): ${err instanceof Error ? err.message : String(err)}`,
       );
       return false;
     }

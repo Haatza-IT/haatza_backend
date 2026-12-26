@@ -19,10 +19,11 @@ export class CancelBookingService {
     async cancel({ bookingId, reason }: CancelBookingDto) {
         const before = await this.prisma.$transaction(async (tx) => {
             const [row] = await tx.$queryRaw<{
-                status: string; expert_id: string | null; money_paid: boolean;
+                status: string; expert_id: string | null; user_id: string | null; money_paid: boolean;
             }[]>`
         SELECT LOWER(TRIM(COALESCE(status_label, ''))) AS status,
                expert_id,
+               user_id,
                ((payment_status AND total_amount > 0) OR wallet_usage > 0) AS money_paid
         FROM nest_bookings
         WHERE booking_id = ${bookingId}::uuid
@@ -45,6 +46,20 @@ export class CancelBookingService {
         // No column for the reason yet, so it is only written to the server log
         this.logger.log(`Booking ${bookingId} cancelled. Reason: ${reason}`);
         await this.notifyExpert(before.expert_id, bookingId);
+        void this.notifications.sendToCustomer(
+            before.user_id,
+            {
+                title: 'Booking Cancelled',
+                body: 'Your booking has been cancelled.',
+                data: {
+                    type: 'BOOKING_CANCELLED',
+                    bookingId,
+                    booking_id: bookingId,
+                    screen: 'booking_details',
+                },
+            },
+            { key: `booking_cancelled:customer:${bookingId}`, ttlSeconds: 7 * 24 * 60 * 60 },
+        );
 
         return {
             booking_id: bookingId,

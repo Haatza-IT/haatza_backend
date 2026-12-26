@@ -13,6 +13,7 @@ import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { RazorpayService } from '../razorpay/razorpay.service';
 import { GetAvailableExpertsService } from '../getavailableexperts/getavailableexperts.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   formatPaiseToDecimal,
   parseInrToPaise,
@@ -176,6 +177,8 @@ export class ExtendBookingService {
     private readonly razorpayService: RazorpayService,
     @Inject(GetAvailableExpertsService)
     private readonly availableExperts: GetAvailableExpertsService,
+    @Inject(NotificationsService)
+    private readonly notifications: NotificationsService,
   ) {}
 
   /* ================================================================== */
@@ -1098,6 +1101,42 @@ export class ExtendBookingService {
           },
         ],
       });
+    }
+
+    // Fire-and-forget confirmation notifications strictly AFTER extension payment verification commits
+    if (!txOutcome.alreadyProcessed) {
+      const durationLabel = `${txOutcome.durationMinutes} mins`;
+      void this.notifications.sendToCustomer(
+        authUserId,
+        {
+          title: 'Service Extended',
+          body: `Your service has been successfully extended by ${durationLabel}.`,
+          data: {
+            type: 'SERVICE_EXTENDED',
+            bookingId: eligible.bookingId,
+            booking_id: eligible.bookingId,
+            extended_duration: String(txOutcome.durationMinutes),
+            screen: 'booking_details',
+          },
+        },
+        { key: `ext_confirmed:customer:${eligible.bookingId}`, ttlSeconds: 7 * 24 * 60 * 60 },
+      );
+      void this.notifications.sendToExpert(
+        txOutcome.expertId,
+        {
+          title: 'Job Extended',
+          body: `The customer's service has been extended by ${durationLabel}.`,
+          data: {
+            type: 'JOB_EXTENDED',
+            bookingId: eligible.bookingId,
+            booking_id: eligible.bookingId,
+            expert_id: txOutcome.expertId,
+            extended_duration: String(txOutcome.durationMinutes),
+            screen: 'job_details',
+          },
+        },
+        { key: `ext_confirmed:expert:${eligible.bookingId}`, ttlSeconds: 7 * 24 * 60 * 60 },
+      );
     }
 
     return {

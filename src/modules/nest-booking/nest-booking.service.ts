@@ -1495,7 +1495,6 @@ export class NestBookingService {
           SET status = ${resolvedFinal.status},
               status_label = ${resolvedFinal.statusLabel},
               confirmed_at = COALESCE(confirmed_at, NOW()),
-              confirmation_done = true,
               pass_updated = true,
               expert_id = ${finalExpertId || null},
               expert_name = ${finalExpertName || null},
@@ -1685,12 +1684,30 @@ export class NestBookingService {
           throw err;
         }
       } else if (txResult.shouldNotifyExpert && txResult.expertId) {
-        // Non-blocking push strictly after pass booking transaction commits
+        // Non-blocking pushes strictly after pass booking transaction commits
         void this.notifyExpertNewBooking(
           txResult.bookingId,
           txResult.expertId,
           dto.booking_date,
           normalizedTime,
+        );
+        const passSlotText = this.formatBookingDateTime(dto.booking_date, normalizedTime);
+        void this.notificationsService.sendToCustomer(
+          authUserId,
+          {
+            title: 'Booking Confirmed',
+            body: passSlotText
+              ? `Your booking for ${passSlotText} has been confirmed and an expert has been assigned.`
+              : 'Your booking has been confirmed and an expert has been assigned.',
+            data: {
+              type: 'BOOKING_CONFIRMED',
+              bookingId: txResult.bookingId,
+              booking_id: txResult.bookingId,
+              expert_id: txResult.expertId,
+              screen: 'booking_details',
+            },
+          },
+          { key: `booking_confirmed:customer:${txResult.bookingId}`, ttlSeconds: 7 * 24 * 60 * 60 },
         );
       }
       const details = await this.getBookingDetailsSnapshot(txResult.bookingId);
@@ -2537,6 +2554,7 @@ export class NestBookingService {
             duplicateWebhook: true,
           },
           notify: null,
+          notifyCustomerPayment: null,
         };
       }
 
@@ -2565,6 +2583,7 @@ export class NestBookingService {
             expert_photo: b.expertPhoto,
           },
           notify: null,
+          notifyCustomerPayment: null,
         };
       }
 
@@ -2753,7 +2772,6 @@ export class NestBookingService {
             payment_id = ${paymentId || null},
             payment_status = true,
             confirmed_at = COALESCE(confirmed_at, NOW()),
-            confirmation_done = true,
             wallet_deducted = ${walletDeducted},
             pass_updated = ${passUpdated},
             expert_id = ${finalExpertId || null},
@@ -2769,6 +2787,7 @@ export class NestBookingService {
         !wasConfirmedWithExpert &&
         resolvedStatus.statusLabel === BOOKING_STATUS.ASSIGNED &&
         Boolean(finalExpertId);
+      const shouldNotifyCustomerPayment = !b.paymentStatus && Boolean(paymentId);
 
       return {
         response: {
@@ -2788,20 +2807,70 @@ export class NestBookingService {
           ? {
               bookingId: b.bookingId,
               expertId: finalExpertId,
+              customerUserId: b.userId,
               bookingDate: b.bookingDate,
               bookingTime: b.bookingTime,
+            }
+          : null,
+        notifyCustomerPayment: shouldNotifyCustomerPayment
+          ? {
+              bookingId: b.bookingId,
+              customerUserId: b.userId,
+              paymentId,
             }
           : null,
       };
     }, { maxWait: 10000, timeout: 15000 });
 
-    // Non-blocking push strictly after DB commit so slow Firebase calls never delay booking/webhook responses
+    // Non-blocking pushes strictly after DB commit so slow Firebase calls never delay booking/webhook responses
+    if (txOutcome.notifyCustomerPayment) {
+      void this.notificationsService.sendToCustomer(
+        txOutcome.notifyCustomerPayment.customerUserId,
+        {
+          title: 'Payment Confirmation',
+          body: 'Your payment for the booking has been verified successfully.',
+          data: {
+            type: 'PAYMENT_CONFIRMED',
+            bookingId: txOutcome.notifyCustomerPayment.bookingId,
+            booking_id: txOutcome.notifyCustomerPayment.bookingId,
+            payment_id: txOutcome.notifyCustomerPayment.paymentId,
+            screen: 'booking_details',
+          },
+        },
+        {
+          key: `payment_confirmed:customer:${txOutcome.notifyCustomerPayment.bookingId}:${txOutcome.notifyCustomerPayment.paymentId}`,
+          ttlSeconds: 7 * 24 * 60 * 60,
+        },
+      );
+    }
+
     if (txOutcome.notify) {
       void this.notifyExpertNewBooking(
         txOutcome.notify.bookingId,
         txOutcome.notify.expertId,
         txOutcome.notify.bookingDate,
         txOutcome.notify.bookingTime,
+      );
+      const slotText = this.formatBookingDateTime(
+        txOutcome.notify.bookingDate,
+        txOutcome.notify.bookingTime,
+      );
+      void this.notificationsService.sendToCustomer(
+        txOutcome.notify.customerUserId,
+        {
+          title: 'Booking Confirmed',
+          body: slotText
+            ? `Your booking for ${slotText} has been confirmed and an expert has been assigned.`
+            : 'Your booking has been confirmed and an expert has been assigned.',
+          data: {
+            type: 'BOOKING_CONFIRMED',
+            bookingId: txOutcome.notify.bookingId,
+            booking_id: txOutcome.notify.bookingId,
+            expert_id: txOutcome.notify.expertId,
+            screen: 'booking_details',
+          },
+        },
+        { key: `booking_confirmed:customer:${txOutcome.notify.bookingId}`, ttlSeconds: 7 * 24 * 60 * 60 },
       );
     }
 

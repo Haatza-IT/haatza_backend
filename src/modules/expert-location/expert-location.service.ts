@@ -6,6 +6,8 @@ import Redis from 'ioredis';
 import { PrismaService } from '../../database/prisma.service';
 import { REDIS } from '../../common/redis/redis.module';
 import { TrackingGateway } from '../tracking-socket/tracking.gateway';
+import { NotificationsService } from '../notifications/notifications.service';
+import { inBBox, pointInPolygon, preparePolygon } from '../../common/utils/geo.util';
 import { LocationPointDto } from './dto/send-location.dto';
 import { distanceMeters } from './location.utils';
 
@@ -38,15 +40,17 @@ export class ExpertLocationService {
         private readonly prisma: PrismaService,
         @Inject(REDIS) private readonly redis: Redis,
         private readonly gateway: TrackingGateway,
+        private readonly notifications: NotificationsService,
     ) { }
 
     private latestKey = (id: string) => `tracking:${id}:latest`;
     private historyKey = (id: string) => `tracking:${id}:history`;
+    private outOfAreaKey = (id: string) => `tracking:${id}:out_of_area`;
 
     async saveLocation(bookingId: string, expertId: string, points: LocationPointDto[]) {
         const booking = await this.prisma.nest_bookings.findUnique({
             where: { booking_id: bookingId },
-            select: { expert_id: true, status_label: true },
+            select: { expert_id: true, status_label: true, society_id: true },
         });
         if (!booking) throw new NotFoundException('Booking not found');
         if (!expertId || booking.expert_id !== expertId) {
@@ -57,7 +61,16 @@ export class ExpertLocationService {
         }
 
         try {
-            const accepted = await this.storePoints(bookingId, points);
+            const { accepted, newest } = await this.storePoints(bookingId, points);
+            if (newest) {
+                void this.checkServiceAreaTransition(
+                    bookingId,
+                    expertId,
+                    booking.society_id,
+                    newest.lat,
+                    newest.lng,
+                );
+            }
             return { accepted, status: 'ON_THE_WAY' };
         } catch (error) {
             this.logger.error(`Location not saved for booking ${bookingId}: ${String(error)}`);
@@ -110,7 +123,61 @@ export class ExpertLocationService {
             }
         }
 
-        return accepted;
+        return { accepted, newest };
+    }
+
+    /**
+     * Reuses existing geo.util polygon helpers (preparePolygon, inBBox, pointInPolygon)
+     * to check whether the expert is outside the booking's specific society polygon.
+     * Sends ONE alert per inside -> outside transition. Never throws or blocks location saving.
+     */
+    private async checkServiceAreaTransition(
+        bookingId: string,
+        expertId: string,
+        societyId: bigint | null,
+        lat: number,
+        lng: number,
+    ): Promise<void> {
+        if (societyId === null) return;
+        try {
+            const society = await this.prisma.societyMaster.findUnique({
+                where: { societyId },
+                select: { polygon: true, isActive: true },
+            });
+            if (!society?.isActive) return;
+
+            const polygon = preparePolygon(society.polygon as unknown[]);
+            if (!polygon) return;
+
+            const isOutside = !(inBBox(lat, lng, polygon) && pointInPolygon(lat, lng, polygon.points));
+            const stateKey = this.outOfAreaKey(bookingId);
+
+            if (!isOutside) {
+                // Expert is back inside this booking's society area; clear state so a future exit alerts again
+                await this.redis.del(stateKey);
+                return;
+            }
+
+            // Transition inside -> outside: SET NX succeeds only once while expert stays outside
+            const marked = await this.redis.set(stateKey, '1', 'EX', SAFETY_TTL_S, 'NX');
+            if (marked === 'OK') {
+                await this.notifications.sendToExpert(expertId, {
+                    title: 'Out of Serviceable Area',
+                    body: 'You have moved outside your permitted service area.',
+                    data: {
+                        type: 'OUT_OF_SERVICEABLE_AREA',
+                        bookingId,
+                        booking_id: bookingId,
+                        expert_id: expertId,
+                        screen: 'job_details',
+                    },
+                });
+            }
+        } catch (err) {
+            this.logger.warn(
+                `Service area check failed for booking=${bookingId}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+        }
     }
 
     /** Call from the arrived and cancel APIs. */

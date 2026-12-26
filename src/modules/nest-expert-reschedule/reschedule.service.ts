@@ -211,6 +211,7 @@ export class RescheduleService {
                     },
                     notification: {
                         bookingId: updated.booking_id,
+                        customerUserId: updated.user_id,
                         oldExpertId,
                         newExpertId: (updated.expert_id ?? chosen ?? "").trim(),
                         oldExpertFcmToken,
@@ -228,11 +229,36 @@ export class RescheduleService {
             const { bookingDate, bookingTime } = formatIstDateTime(txOutcome.notification.rescheduledAt);
             const {
                 bookingId: notifiedBookingId,
+                customerUserId,
                 oldExpertId,
                 newExpertId,
                 oldExpertFcmToken,
                 expertChanged,
             } = txOutcome.notification;
+
+            // Customer push notification for rescheduled booking (deduped by booking + target timestamp)
+            if (customerUserId) {
+                const reschedTs = new Date(txOutcome.notification.rescheduledAt).getTime();
+                void this.notificationsService.sendToCustomer(
+                    customerUserId,
+                    {
+                        title: "Booking Rescheduled",
+                        body: `Your booking has been rescheduled to ${bookingDate} at ${bookingTime}.`,
+                        data: {
+                            type: "BOOKING_RESCHEDULED",
+                            bookingId: notifiedBookingId,
+                            booking_id: notifiedBookingId,
+                            booking_date: bookingDate,
+                            booking_time: bookingTime,
+                            screen: "booking_details",
+                        },
+                    },
+                    {
+                        key: `booking_rescheduled:customer:${notifiedBookingId}:${reschedTs}`,
+                        ttlSeconds: 7 * 24 * 60 * 60,
+                    },
+                );
+            }
 
             if (!expertChanged) {
                 if (oldExpertId && oldExpertFcmToken) {

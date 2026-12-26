@@ -1739,6 +1739,7 @@ model wallet_transactions {
     id               BigInt   @id @default(autoincrement())
     expert_id        String   @db.VarChar(30)
     society_id       BigInt
+    area_id          String?  @db.VarChar(50)
     shift_start_time DateTime @db.Time(6)
     shift_end_time   DateTime @db.Time(6)
     is_active        Boolean  @default(true)

@@ -11,6 +11,7 @@ import {
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { RazorpayService } from '../razorpay/razorpay.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   formatPaiseToDecimalString,
   parseInrStringToPaise,
@@ -74,6 +75,8 @@ export class TipsService {
     private readonly prisma: PrismaService,
     @Inject(RazorpayService)
     private readonly razorpayService: RazorpayService,
+    @Inject(NotificationsService)
+    private readonly notifications: NotificationsService,
   ) {}
 
   /* ================================================================== */
@@ -639,6 +642,28 @@ export class TipsService {
         });
       }
       throw err;
+    }
+
+    // Fire-and-forget expert earnings notification strictly after DB commit (only on first processing)
+    if (!txResult.alreadyProcessed) {
+      void this.notifications.sendToExpert(
+        txResult.expertId,
+        {
+          title: 'Earnings Update',
+          body: `Your earnings have been updated by ₹${paiseToNumber(txResult.tipPaise).toFixed(2)}.`,
+          data: {
+            type: 'EARNINGS_UPDATE',
+            bookingId,
+            booking_id: bookingId,
+            expert_id: txResult.expertId,
+            screen: 'earnings',
+          },
+        },
+        {
+          key: `earnings_update:expert:${bookingId}:${txResult.paymentId}`,
+          ttlSeconds: 7 * 24 * 60 * 60,
+        },
+      );
     }
 
     return {
