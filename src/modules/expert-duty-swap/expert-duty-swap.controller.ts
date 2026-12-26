@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, UsePipes, ValidationPipe } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Post, Query, UsePipes, ValidationPipe } from '@nestjs/common';
 import { ExpertDutySwapService } from './expert-duty-swap.service';
 import { CreateExpertDutySwapDto } from './create-expert-duty-swap.dto';
 
@@ -12,8 +12,9 @@ export class ExpertDutySwapController {
         return this.service.create(dto);
     }
 
-    @Get(':expertId')
-    findByExpert(@Param('expertId') expertId: string) {
+    @Get()
+    findByExpert(@Query('expert_id') expertId: string) {
+        if (!expertId) throw new BadRequestException('expert_id is required');
         return this.service.findByExpert(expertId);
     }
 }
