@@ -66,7 +66,8 @@ import { GetBookingDetailsModule } from './modules/getbookingdetails/getbookingd
 import { GetAvailableExpertsModule } from './modules/getavailableexperts/getavailableexperts.module';
 import { AssignExpertModule } from './modules/assignexpert/assignexpert.module';
 import { CancelBookingModule } from './modules/cancelbooking/cancelbooking.module';
-
+import { InvoiceModule } from './modules/invoice/invoice.module';
+import { ExtendBookingModule } from './modules/extend-booking/extend-booking.module';
 
 
 
@@ -149,7 +150,9 @@ import { CancelBookingModule } from './modules/cancelbooking/cancelbooking.modul
     GetBookingDetailsModule,
     GetAvailableExpertsModule,
     AssignExpertModule,
-    CancelBookingModule
+    CancelBookingModule,
+    InvoiceModule,
+    ExtendBookingModule
   ],
   providers: [
     {

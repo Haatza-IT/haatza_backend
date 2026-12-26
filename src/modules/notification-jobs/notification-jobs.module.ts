@@ -1,5 +1,5 @@
 import { Injectable, Logger, Module } from '@nestjs/common';
-import { Cron, CronExpression, ScheduleModule } from '@nestjs/schedule';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
 // Database connection
@@ -178,7 +178,6 @@ export class NotificationJobs {
 }
 
 @Module({
-    imports: [ScheduleModule.forRoot()],
     providers: [NotificationJobs, ChannelSender, PrismaService],
 })
 export class NotificationJobsModule { }

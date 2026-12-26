@@ -31,6 +31,7 @@ export interface RazorpayOrderSnapshot {
   amountDuePaise: number;
   currency: string;
   status: string;
+  notes?: Record<string, string>;
 }
 
 /**
@@ -204,6 +205,15 @@ export class RazorpayService {
     const client = this.getClient();
     try {
       const order = await client.orders.fetch(orderId);
+      const rawNotes = (order as { notes?: unknown }).notes;
+      const notes: Record<string, string> = {};
+      if (rawNotes && typeof rawNotes === 'object' && !Array.isArray(rawNotes)) {
+        for (const [k, v] of Object.entries(rawNotes as Record<string, unknown>)) {
+          if (v !== undefined && v !== null) {
+            notes[k] = String(v);
+          }
+        }
+      }
       return {
         id: String(order.id ?? orderId),
         amountPaise: Number(order.amount ?? 0),
@@ -211,6 +221,7 @@ export class RazorpayService {
         amountDuePaise: Number(order.amount_due ?? 0),
         currency: String(order.currency ?? ''),
         status: String(order.status ?? ''),
+        notes,
       };
     } catch (err) {
       const safeReason = err instanceof Error ? err.message : 'Order lookup failed';
