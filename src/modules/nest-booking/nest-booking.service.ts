@@ -700,7 +700,7 @@ export class NestBookingService {
 
     const nowIst = Date.now() + IST_OFFSET_MS;
     const today = new Date(nowIst).toISOString().slice(0, 10);
-    const nowEpochMin = nowIst / 60000;
+    const nowWholeMin = Math.floor(nowIst / 60000);
 
     // Normalize booking_time to HH:mm:ss
     const [rawH, rawM, rawS = '00'] = dto.booking_time.split(':');
@@ -805,8 +805,11 @@ export class NestBookingService {
       });
     }
 
+    const bookingTypeLower = dto.booking_type.trim().toLowerCase();
+    const isScheduledBooking =
+      bookingTypeLower === 'schedule' || bookingTypeLower === 'scheduled';
     const bookingEpochMin = dayBaseMin(dto.booking_date) + startMin;
-    if (bookingEpochMin < nowEpochMin + MIN_LEAD_MIN) {
+    if (isScheduledBooking && bookingEpochMin < nowWholeMin + MIN_LEAD_MIN) {
       throw new BadRequestException({
         success: false,
         message: `Booking time must be at least ${MIN_LEAD_MIN} minutes in the future`,
@@ -965,7 +968,6 @@ export class NestBookingService {
       });
     }
 
-    const bookingTypeLower = dto.booking_type.trim().toLowerCase();
     if (
       (bookingTypeLower === 'instant' || bookingTypeLower === 'instance') &&
       durationRow.acceptInstance === false
