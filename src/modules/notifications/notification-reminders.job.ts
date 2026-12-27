@@ -30,7 +30,7 @@ export class NotificationRemindersJob {
     private readonly prisma: PrismaService,
     @Inject(NotificationsService)
     private readonly notifications: NotificationsService,
-  ) {}
+  ) { }
 
   @Cron(CronExpression.EVERY_MINUTE)
   async runReminders(): Promise<void> {
@@ -70,7 +70,6 @@ export class NotificationRemindersJob {
                ) AS end_time
         FROM public.nest_bookings
         WHERE LOWER(TRIM(COALESCE(status_label, ''))) = 'ongoing'
-          AND completed_time IS NULL
           AND (
             COALESCE(started_time, requested_at)
             + COALESCE(duration, interval '0')
@@ -149,7 +148,6 @@ export class NotificationRemindersJob {
                ) AS end_time
         FROM public.nest_bookings
         WHERE LOWER(TRIM(COALESCE(status_label, ''))) = 'ongoing'
-          AND completed_time IS NULL
           AND expert_id IS NOT NULL
           AND TRIM(expert_id) <> ''
           AND (

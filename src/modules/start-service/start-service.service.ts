@@ -5,20 +5,25 @@ import {
     HttpStatus,
     Inject,
     Injectable,
+    Logger,
     NotFoundException,
     UnprocessableEntityException,
 } from '@nestjs/common';
 import * as crypto from 'crypto';
 import Redis from 'ioredis';
+import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { REDIS } from '../../common/redis/redis.module';
 import { BOOKING_STATUS_BOOLEAN_MAP } from '../nest-booking/nest-booking.types';
+import { blockExtensionsSql } from '../nest-booking/extension-eligibility';
 
 const MAX_WRONG_OTP_ATTEMPTS = 5;
 const LOCK_DURATION_SECONDS = 15 * 60; // 15 minutes
 
 @Injectable()
 export class StartServiceService {
+    private readonly logger = new Logger(StartServiceService.name);
+
     constructor(
         private readonly prisma: PrismaService,
         @Inject(REDIS) private readonly redis: Redis,
@@ -95,25 +100,34 @@ export class StartServiceService {
             throw new UnprocessableEntityException('Invalid OTP');
         }
 
+        // One atomic statement: duration is an interval, so completed_time is calculated in SQL
         const now = new Date();
-        const result = await this.prisma.nest_bookings.updateMany({
-            where: {
-                booking_id: bookingId,
-                expert_id: expertId,
-                status_label: booking.status_label,
-            },
-            data: {
-                status_label: 'ongoing',
-                status: BOOKING_STATUS_BOOLEAN_MAP.ongoing,
-                otp_verification: true,
-                started_time: now,
-                updated_at: now,
-                updated_by: updatedBy,
-            },
-        });
+        const updatedCount = await this.prisma.$executeRaw(Prisma.sql`
+            UPDATE public.nest_bookings
+            SET status_label = 'ongoing',
+                status = ${BOOKING_STATUS_BOOLEAN_MAP.ongoing},
+                otp_verification = true,
+                started_time = ${now}::timestamptz,
+                completed_time = ${now}::timestamptz + duration + COALESCE(extended_duration, interval '0'),
+                updated_at = ${now}::timestamptz,
+                updated_by = ${updatedBy}
+            WHERE booking_id = ${bookingId}::uuid
+              AND expert_id = ${expertId}
+              AND status_label = ${booking.status_label}
+        `);
 
-        if (result.count === 1) {
+        if (updatedCount === 1) {
             await this.redis.del(this.attemptsKey(bookingId), this.lockKey(bookingId)).catch(() => undefined);
+
+            // Recalculate accept_extended. A failure here must not fail the service start.
+            try {
+                await this.prisma.$executeRaw(blockExtensionsSql(expertId));
+            } catch (err) {
+                this.logger.error(
+                    `accept_extended update failed for booking ${bookingId}: ${err instanceof Error ? err.message : String(err)}`,
+                );
+            }
+
             return { bookingId, status: 'ONGOING' };
         }
 

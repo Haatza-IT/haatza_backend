@@ -126,7 +126,8 @@ export async function fetchNestBookingDetailsRow(
 
             -- I. OTP and Extended Details
             COALESCE(nb.otp, '')                                      AS otp,
-            nd.extended_details                                       AS extended_details
+            nd.extended_details                                       AS extended_details,
+            COALESCE(to_jsonb(nb)->>'invoice_url', '')                AS invoice_url
         FROM public.nest_bookings nb
         LEFT JOIN public.user_masters em ON em.expert_id = nb.expert_id
         LEFT JOIN public.society_master sm ON sm.society_id = nb.society_id

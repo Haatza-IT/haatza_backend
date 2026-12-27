@@ -10,6 +10,7 @@ import {
 import { Prisma } from "../../generated/prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { NotificationsService } from "../notifications/notifications.service";
+import { blockExtensionsSql } from "../nest-booking/extension-eligibility";
 import { isExpertFree, Slot } from "./reschedule.availability";
 
 // "confirmed" and "reschedule" are kept so bookings saved by the old code can still be moved
@@ -222,6 +223,21 @@ export class RescheduleService {
             },
             { timeout: 15000 },
         );
+
+        // Recalculate accept_extended strictly after commit (skip empty IDs and duplicates)
+        const affectedExperts = new Set(
+            [txOutcome.notification.oldExpertId, txOutcome.notification.newExpertId]
+                .map((id) => (id ?? "").trim())
+                .filter(Boolean),
+        );
+        for (const id of affectedExperts) {
+            try {
+                await this.prisma.$executeRaw(blockExtensionsSql(id));
+            } catch (err) {
+                const reason = err instanceof Error ? err.message : String(err);
+                this.logger.error(`accept_extended update failed for expert=${id}: ${reason}`);
+            }
+        }
 
         // Send FCM notifications strictly AFTER the reschedule transaction has committed.
         // Any missing token or Firebase failure is logged and never fails/rolls back the reschedule.

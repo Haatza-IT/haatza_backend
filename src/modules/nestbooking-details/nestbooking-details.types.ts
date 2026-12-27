@@ -142,4 +142,5 @@ export interface NestBookingDetailsRow {
 
     otp: string;
     extended_details: unknown;
+    invoice_url: string;
 }

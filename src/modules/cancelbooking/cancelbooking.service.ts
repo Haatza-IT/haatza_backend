@@ -2,6 +2,7 @@ import { ConflictException, Inject, Injectable, Logger, NotFoundException } from
 import { PrismaService } from '../../database/prisma.service';
 import { NestBookingService } from '../nest-booking/nest-booking.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { blockExtensionsSql } from '../nest-booking/extension-eligibility';
 import type { CancelBookingDto } from './cancelbooking.dto';
 
 const CAN_CANCEL = ['booked', 'confirmed', 'assigned', 'rescheduled', 'on the way', 'arrived'];
@@ -45,6 +46,15 @@ export class CancelBookingService {
 
         // No column for the reason yet, so it is only written to the server log
         this.logger.log(`Booking ${bookingId} cancelled. Reason: ${reason}`);
+        const cancelledExpertId = (before.expert_id ?? '').trim();
+        if (cancelledExpertId) {
+            try {
+                await this.prisma.$executeRaw(blockExtensionsSql(cancelledExpertId));
+            } catch (err) {
+                const reasonText = err instanceof Error ? err.message : String(err);
+                this.logger.error(`accept_extended update failed for expert=${cancelledExpertId}: ${reasonText}`);
+            }
+        }
         await this.notifyExpert(before.expert_id, bookingId);
         void this.notifications.sendToCustomer(
             before.user_id,

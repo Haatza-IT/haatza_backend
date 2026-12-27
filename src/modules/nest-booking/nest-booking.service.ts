@@ -34,6 +34,7 @@ import type {
   NestAvailabilityQuery,
   VerifyPaymentDto,
 } from './nest-booking.schema';
+import { blockExtensionsSql } from './extension-eligibility';
 
 /* ------------------------------------------------------------------ */
 /* Config                                                              */
@@ -939,11 +940,11 @@ export class NestBookingService {
         : Promise.resolve([]),
       dto.is_wallet_used
         ? this.prisma.$queryRaw<{
-            wallet_id: string;
-            balance: string;
-            currency: string;
-            status: boolean;
-          }[]>(Prisma.sql`
+          wallet_id: string;
+          balance: string;
+          currency: string;
+          status: boolean;
+        }[]>(Prisma.sql`
             SELECT wallet_id,
                    balance::text AS balance,
                    currency,
@@ -1660,6 +1661,9 @@ export class NestBookingService {
 
     // 8. Payable amount is 0
     if (txResult.amountPaise === 0) {
+      if (dto.is_pass_booking) {
+        await this.refreshExtensionEligibility(txResult.expertId, txResult.bookingId);
+      }
       // Normal booking with ₹0 payable (e.g. 100% coupon or full wallet payment): no Razorpay.
       // Check expert availability now: assigned if available, booked if not.
       // (Pass bookings were already finalised inside the transaction above.)
@@ -2424,8 +2428,18 @@ export class NestBookingService {
     }, { maxWait: 10000, timeout: 15000 });
   }
 
-  private async confirmPaymentAndAssignExpert(input: {
+  private async refreshExtensionEligibility(expertId: string, bookingId: string): Promise<void> {
+    if (!expertId) return;
+    try {
+      await this.prisma.$executeRaw(blockExtensionsSql(expertId));
+    } catch (err) {
+      this.logger.error(
+        `accept_extended update failed for booking ${bookingId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
 
+  private async confirmPaymentAndAssignExpert(input: {
     bookingId: string;
     orderId: string;
     paymentId: string;
@@ -2805,22 +2819,24 @@ export class NestBookingService {
         },
         notify: shouldNotifyExpert
           ? {
-              bookingId: b.bookingId,
-              expertId: finalExpertId,
-              customerUserId: b.userId,
-              bookingDate: b.bookingDate,
-              bookingTime: b.bookingTime,
-            }
+            bookingId: b.bookingId,
+            expertId: finalExpertId,
+            customerUserId: b.userId,
+            bookingDate: b.bookingDate,
+            bookingTime: b.bookingTime,
+          }
           : null,
         notifyCustomerPayment: shouldNotifyCustomerPayment
           ? {
-              bookingId: b.bookingId,
-              customerUserId: b.userId,
-              paymentId,
-            }
+            bookingId: b.bookingId,
+            customerUserId: b.userId,
+            paymentId,
+          }
           : null,
       };
     }, { maxWait: 10000, timeout: 15000 });
+
+    await this.refreshExtensionEligibility(txOutcome.response.expert_id, bookingId);
 
     // Non-blocking pushes strictly after DB commit so slow Firebase calls never delay booking/webhook responses
     if (txOutcome.notifyCustomerPayment) {
@@ -2961,7 +2977,7 @@ export class NestBookingService {
           UPDATE nest_bookings
           SET status = ${resolved.status},
               status_label = ${resolved.statusLabel},
-              completed_time = ${isCompleted ? Prisma.sql`COALESCE(completed_time, NOW())` : Prisma.sql`completed_time`},
+              completed_time = ${isCompleted && current.status_label.trim().toLowerCase() !== BOOKING_STATUS.COMPLETED ? Prisma.sql`NOW()` : Prisma.sql`completed_time`},
               pass_updated = ${nextPassUpdated},
               updated_by = ${actor},
               updated_at = NOW()

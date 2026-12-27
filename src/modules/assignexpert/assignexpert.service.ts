@@ -3,6 +3,7 @@ import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { GetAvailableExpertsService } from '../getavailableexperts/getavailableexperts.service';
+import { blockExtensionsSql } from '../nest-booking/extension-eligibility';
 import type { AssignExpertDto } from './assignexpert.dto';
 
 @Injectable()
@@ -73,6 +74,21 @@ export class AssignExpertService {
         this.logger.log(
             `Booking ${bookingId}: expert ${result.previous_expert_id} -> ${expertId}. Reason: ${dto.reason ?? '-'}`,
         );
+
+        // Recalculate accept_extended strictly after commit (skip empty IDs and duplicates)
+        const affectedExperts = new Set(
+            [result.previous_expert_id, expertId]
+                .map((id) => (id ?? '').trim())
+                .filter(Boolean),
+        );
+        for (const id of affectedExperts) {
+            try {
+                await this.prisma.$executeRaw(blockExtensionsSql(id));
+            } catch (err) {
+                const reason = err instanceof Error ? err.message : String(err);
+                this.logger.error(`accept_extended update failed for expert=${id}: ${reason}`);
+            }
+        }
 
         // Send after saving, so a notification error cannot undo the assignment
         await this.notify(result.previous_expert_id, bookingId, 'BOOKING_REASSIGNED',

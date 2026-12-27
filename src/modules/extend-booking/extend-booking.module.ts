@@ -12,4 +12,4 @@ import { ExtendBookingService } from './extend-booking.service';
   providers: [ExtendBookingService],
   exports: [ExtendBookingService],
 })
-export class ExtendBookingModule {}
+export class ExtendBookingModule { }

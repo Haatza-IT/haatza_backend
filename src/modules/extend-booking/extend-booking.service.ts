@@ -24,6 +24,7 @@ import type {
   InitiateExtendBookingResponse,
   VerifyExtendBookingPaymentResponse,
 } from './interfaces/extend-booking.interface';
+import { bufferConflictSql } from '../nest-booking/extension-eligibility';
 
 const IST_OFFSET_MS = 330 * 60 * 1000;
 
@@ -41,6 +42,7 @@ interface BookingExtensionRow {
   societyLocality: string | null;
   statusLabel: string | null;
   requestedAt: Date | null;
+  startedAt: Date | null;
   baseDurationSec: number | null;
   currentExtendedDurationMin: number;
   isExtended: string;
@@ -179,7 +181,7 @@ export class ExtendBookingService {
     private readonly availableExperts: GetAvailableExpertsService,
     @Inject(NotificationsService)
     private readonly notifications: NotificationsService,
-  ) {}
+  ) { }
 
   /* ================================================================== */
   /* Shared DB / pricing / availability helpers                         */
@@ -190,7 +192,8 @@ export class ExtendBookingService {
     bookingId: string,
     forUpdate = false,
   ): Promise<BookingExtensionRow | null> {
-    const lockClause = forUpdate ? Prisma.sql`FOR UPDATE` : Prisma.sql``;
+    // Lock only the booking row: Postgres rejects FOR UPDATE on the nullable side of a LEFT JOIN
+    const lockClause = forUpdate ? Prisma.sql`FOR UPDATE OF nb` : Prisma.sql``;
     const rows = await client.$queryRaw<BookingExtensionRow[]>(Prisma.sql`
       SELECT nb.booking_id::text                                      AS "bookingId",
              nb.user_id                                               AS "userId",
@@ -199,6 +202,7 @@ export class ExtendBookingService {
              nb.locality                                              AS "locality",
              sm.locality                                              AS "societyLocality",
              nb.status_label                                          AS "statusLabel",
+             nb.started_time                                          AS "startedAt",
              nb.requested_at                                          AS "requestedAt",
              (EXTRACT(EPOCH FROM nb.duration))::int                   AS "baseDurationSec",
              COALESCE(EXTRACT(EPOCH FROM nb.extended_duration) / 60, 0)::int
@@ -229,6 +233,7 @@ export class ExtendBookingService {
     locality: string;
     status: string;
     requestedAt: Date;
+    startedAt: Date | null;
     baseDurationSec: number;
     baseDurationMin: number;
   } {
@@ -283,6 +288,7 @@ export class ExtendBookingService {
       locality,
       status,
       requestedAt: booking.requestedAt,
+      startedAt: booking.startedAt,
       baseDurationSec: booking.baseDurationSec,
       baseDurationMin: Math.round(booking.baseDurationSec / 60),
     };
@@ -309,7 +315,8 @@ export class ExtendBookingService {
     extendedMinutes: number,
   ) {
     // Extension occupies [requested_at + base_duration, requested_at + base_duration + extended_duration]
-    const extStart = new Date(eligible.requestedAt.getTime() + eligible.baseDurationSec * 1000);
+    const actualStart = eligible.startedAt ?? eligible.requestedAt;
+    const extStart = new Date(actualStart.getTime() + eligible.baseDurationSec * 1000);
     const extEnd = new Date(extStart.getTime() + extendedMinutes * 60 * 1000);
     const ist = new Date(extStart.getTime() + IST_OFFSET_MS);
     const day = ist.toISOString().slice(0, 10);
@@ -389,8 +396,7 @@ export class ExtendBookingService {
       `);
     } catch (err) {
       this.logger.error(
-        `Failed to revert extension initiating claim for booking=${bookingId}: ${
-          err instanceof Error ? err.message : String(err)
+        `Failed to revert extension initiating claim for booking=${bookingId}: ${err instanceof Error ? err.message : String(err)
         }`,
       );
     }
@@ -410,6 +416,14 @@ export class ExtendBookingService {
     // 1. Load booking and validate ownership, status, and assigned expert
     const booking = await this.fetchBookingForExtension(this.prisma, dto.booking_id, false);
     const eligible = this.assertBookingEligible(booking, authUserId);
+
+    if (['completed', 'cancelled'].includes(eligible.status)) {
+      throw new ConflictException({
+        success: false,
+        message: 'This booking can no longer be extended',
+        errors: [],
+      });
+    }
 
     const previousIsExtended = normalizeStr(booking!.isExtended);
     const previousStatusLower = previousIsExtended.toLowerCase();
@@ -504,6 +518,18 @@ export class ExtendBookingService {
             message: 'Currently assigned expert is unavailable for the requested extension',
           },
         ],
+      });
+    }
+
+    const extension = this.buildExtensionSlot(eligible, pricing.durationMinutes);
+    const conflicts = await this.prisma.$queryRaw<{ conflict: number }[]>(
+      bufferConflictSql(eligible.expertId, eligible.bookingId, eligible.requestedAt, extension.slot.end),
+    );
+    if (conflicts.length > 0) {
+      throw new ConflictException({
+        success: false,
+        message: 'This extension is too close to the expert\'s next booking',
+        errors: [{ field: 'extended_duration', message: 'A 15-minute buffer is required' }],
       });
     }
 
@@ -674,8 +700,7 @@ export class ExtendBookingService {
       }
     } catch (dbErr) {
       this.logger.error(
-        `DB update failed after creating extension order=${createdOrder.orderId} for booking=${eligible.bookingId}: ${
-          dbErr instanceof Error ? dbErr.message : String(dbErr)
+        `DB update failed after creating extension order=${createdOrder.orderId} for booking=${eligible.bookingId}: ${dbErr instanceof Error ? dbErr.message : String(dbErr)
         }`,
       );
       await this.revertInitiationClaim(
@@ -1018,7 +1043,12 @@ export class ExtendBookingService {
             extendedMinutes!,
           );
 
-          if (!expertStillFree) {
+          const conflicts = await tx.$queryRaw<{ conflict: number }[]>(
+            bufferConflictSql(lockedEligible.expertId, lockedEligible.bookingId,
+              lockedEligible.requestedAt, extensionSlot.slot.end),
+          );
+
+          if (!expertStillFree || conflicts.length > 0) {
             // Preserve the captured payment safely for manual resolution/refund; do NOT set extended_duration or change expert_id
             await tx.$executeRaw(Prisma.sql`
               UPDATE public.nest_bookings
@@ -1034,13 +1064,14 @@ export class ExtendBookingService {
 
             this.logger.error(
               `MANUAL_RESOLUTION_REQUIRED: Captured extension payment=${dto.razorpay_payment_id} ` +
-                `(order=${lockedOrderId}, amountPaise=${storedTotalPaise.toString()}) for booking=${lockedEligible.bookingId}, ` +
-                `but assigned expert=${lockedEligible.expertId} is no longer available for +${extendedMinutes}m.`,
+              `(order=${lockedOrderId}, amountPaise=${storedTotalPaise.toString()}) for booking=${lockedEligible.bookingId}, ` +
+              `but assigned expert=${lockedEligible.expertId} is no longer available for +${extendedMinutes}m.`,
             );
 
             return { kind: 'expert_unavailable_after_payment' as const };
           }
 
+          // completed_time is the expected end once started; before that it stays NULL and is set at service start
           const updatedRows = await tx.$queryRaw<{ bookingId: string }[]>(Prisma.sql`
             UPDATE public.nest_bookings
             SET extended_amount = ${baseDecimal}::numeric,
@@ -1048,6 +1079,11 @@ export class ExtendBookingService {
                 extended_sgst = ${sgstDecimal}::numeric,
                 extended_igst = ${igstDecimal}::numeric,
                 extended_duration = (${extendedMinutes}::int * interval '1 minute'),
+                                completed_time = CASE WHEN lower(trim(COALESCE(status_label, ''))) = 'ongoing' THEN
+                                   COALESCE(completed_time, started_time + duration)
+                                   + (${extendedMinutes}::int * interval '1 minute')
+                                 ELSE completed_time END,
+                accept_extended = false,
                 extended_payment_id = ${dto.razorpay_payment_id},
                 is_extended = ${STATUS_PAID},
                 updated_by = ${authUserId},

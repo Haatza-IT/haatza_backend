@@ -27,7 +27,7 @@ export class NestBookingDetailsService {
     async getDetails(
         tableId: string,
         customerId: string,
-    ): Promise<NestBookingDetails> {
+    ): Promise<NestBookingDetails & { invoice_url: string }> {
         if (!tableId || !UUID_RE.test(tableId)) {
             throw new BadRequestException({
                 success: false,
@@ -54,6 +54,6 @@ export class NestBookingDetailsService {
             });
         }
 
-        return mapNestBookingDetails(row);
+        return { ...mapNestBookingDetails(row), invoice_url: row.invoice_url };
     }
 }

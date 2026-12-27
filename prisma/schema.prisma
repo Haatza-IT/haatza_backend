@@ -164,6 +164,8 @@
   totalJobs               Int     @default(0) @map("total_jobs")
   tableId                 String  @unique @default(dbgenerated("gen_random_uuid()")) @map("table_id") @db.Uuid
   isSellerOnboarded   Boolean   @default(false)
+    nestPrimaryLocation   String[] @default([]) @map("nest_primary_location") @db.VarChar(100)
+  nestSecondaryLocation String[] @default([]) @map("nest_secondary_location") @db.VarChar(100)
   }
 
   model PasswordResetToken {
