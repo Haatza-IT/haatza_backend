@@ -52,6 +52,42 @@ const buildTipReceipt = (bookingId: string): string => {
 };
 
 /**
+ * Extracts a lowercase text blob containing PostgreSQL constraint/target clues from Prisma errors.
+ */
+const getUniqueViolationDetails = (err: unknown): string => {
+  if (!err || typeof err !== 'object') return '';
+  const e = err as {
+    message?: string;
+    meta?: {
+      code?: string;
+      message?: string;
+      constraint?: string;
+      target?: string | string[];
+      driverAdapterError?: { cause?: { constraint?: string | { fields?: string[]; index?: string }; message?: string } };
+    };
+    cause?: { code?: string; constraint?: string; message?: string };
+  };
+  const parts: string[] = [];
+  if (typeof e.message === 'string') parts.push(e.message);
+  if (typeof e.meta?.message === 'string') parts.push(e.meta.message);
+  if (typeof e.meta?.constraint === 'string') parts.push(e.meta.constraint);
+  if (Array.isArray(e.meta?.target)) parts.push(e.meta.target.join(','));
+  else if (typeof e.meta?.target === 'string') parts.push(e.meta.target);
+  if (typeof e.cause?.constraint === 'string') parts.push(e.cause.constraint);
+  if (typeof e.cause?.message === 'string') parts.push(e.cause.message);
+  const driverCause = e.meta?.driverAdapterError?.cause;
+  if (driverCause) {
+    if (typeof driverCause.constraint === 'string') parts.push(driverCause.constraint);
+    else if (driverCause.constraint) {
+      if (typeof driverCause.constraint.index === 'string') parts.push(driverCause.constraint.index);
+      if (Array.isArray(driverCause.constraint.fields)) parts.push(driverCause.constraint.fields.join(','));
+    }
+    if (typeof driverCause.message === 'string') parts.push(driverCause.message);
+  }
+  return parts.join(' ').toLowerCase();
+};
+
+/**
  * Detects PostgreSQL unique constraint violation (23505) from Prisma raw or client errors.
  */
 const isUniqueViolation = (err: unknown): boolean => {
@@ -525,7 +561,7 @@ export class TipsService {
 
     const tipDecimal = formatPaiseToDecimalString(storedTipPaise);
 
-    // 5. Atomically update nest_bookings and UPSERT daily expert_earnings inside one transaction
+    // 5. Atomically update nest_bookings and INSERT a new expert_earnings row inside one transaction
     let txResult: { alreadyProcessed: boolean; paymentId: string; tipPaise: bigint; expertId: string };
     try {
       txResult = await this.prisma.$transaction(async (tx) => {
@@ -591,39 +627,36 @@ export class TipsService {
           });
         }
 
-        // Approved atomic UPSERT preserving PRIMARY KEY (expert_id, attendance_date).
-        // Does NOT modify net_earnings, base_earnings, bonus, incentive, penalty, platform_fee, or settlement fields.
+        // Insert a separate earnings record for each successful tip transaction.
+        // Preserves existing earnings rows and links this record to booking_id.
         await tx.$executeRaw(Prisma.sql`
           INSERT INTO public.expert_earnings (
+            id,
             expert_id,
+            booking_id,
+            user_id,
             attendance_date,
             tip_amount,
             total_earnings,
             reason,
             status,
-            user_id,
+            settlement_status,
             created_by,
             updated_by
           ) VALUES (
+            gen_random_uuid(),
             ${verified.expertId},
+            ${verified.bookingId}::uuid,
+            ${authUserId},
             (NOW() AT TIME ZONE 'Asia/Kolkata')::date,
             ${tipDecimal}::numeric,
             ${tipDecimal}::numeric,
             'tips',
             'credit',
-            ${authUserId},
+            'pending',
             ${authUserId},
             ${authUserId}
           )
-          ON CONFLICT (expert_id, attendance_date) DO UPDATE
-          SET
-            tip_amount     = public.expert_earnings.tip_amount     + EXCLUDED.tip_amount,
-            total_earnings = public.expert_earnings.total_earnings + EXCLUDED.total_earnings,
-            reason         = COALESCE(NULLIF(public.expert_earnings.reason, ''), EXCLUDED.reason),
-            status         = COALESCE(NULLIF(public.expert_earnings.status, ''), EXCLUDED.status),
-            user_id        = COALESCE(NULLIF(public.expert_earnings.user_id, ''), EXCLUDED.user_id),
-            updated_by     = EXCLUDED.updated_by,
-            updated_at     = NOW()
         `);
 
         return {
@@ -635,10 +668,31 @@ export class TipsService {
       });
     } catch (err) {
       if (isUniqueViolation(err)) {
-        throw new BadRequestException({
+        const details = getUniqueViolationDetails(err);
+        if (
+          details.includes('uq_nest_bookings_tips_payment_id') ||
+          details.includes('tips_payment_id')
+        ) {
+          throw new BadRequestException({
+            success: false,
+            message: 'Payment ID is already associated with another booking tip',
+            errors: [{ field: 'razorpay_payment_id', message: 'Duplicate payment ID' }],
+          });
+        }
+        if (details.includes('uq_expert_earnings_tips_booking_id')) {
+          throw new ConflictException({
+            success: false,
+            message: 'Tip earnings have already been recorded for this booking',
+            errors: [{ field: 'booking_id', message: 'Duplicate tip earnings record' }],
+          });
+        }
+        this.logger.warn(
+          `Unexpected unique violation while verifying tip payment for booking=${bookingId}: ${details}`,
+        );
+        throw new ConflictException({
           success: false,
-          message: 'Payment ID is already associated with another booking tip',
-          errors: [{ field: 'razorpay_payment_id', message: 'Duplicate payment ID' }],
+          message: 'Tip payment could not be recorded due to a duplicate constraint conflict. Please retry.',
+          errors: [],
         });
       }
       throw err;

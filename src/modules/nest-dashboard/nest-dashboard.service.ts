@@ -120,6 +120,7 @@ interface ActivePassRow {
 
 interface SocietyShape {
   societyId: string;
+  locality: string;
   polygon: PreparedPolygon;
   acceptBooking: boolean;
 }
@@ -348,7 +349,13 @@ export class NestDashboardService implements OnModuleInit {
 
     if (!user) throw new NotFoundException('User not found');
 
-    const address = addressRows[0] ?? null;
+    let address = addressRows[0] ?? null;
+
+    // Only run when a nearby address exists AND society_id is missing.
+    // When society_id is already present, skip all new detection queries and updates completely.
+    if (address && !(address.society_id ?? '').trim()) {
+      address = await this.resolveAndPersistMissingSociety(address, userId, societies);
+    }
 
     // No saved address within 5 km of the given location: services only
     if (!address || !address.locality) {
@@ -479,12 +486,19 @@ export class NestDashboardService implements OnModuleInit {
     return this.societiesCache.get('societies', async () => {
       const rows = await this.prisma.societyMaster.findMany({
         where: { isActive: true },
-        select: { societyId: true, polygon: true, acceptBooking: true },
+        select: { societyId: true, locality: true, polygon: true, acceptBooking: true },
       });
       const shapes: SocietyShape[] = [];
       for (const row of rows) {
         const polygon = preparePolygon(row.polygon as unknown[]);
-        if (polygon) shapes.push({ societyId: row.societyId.toString(), polygon, acceptBooking: row.acceptBooking });
+        if (polygon) {
+          shapes.push({
+            societyId: row.societyId.toString(),
+            locality: row.locality ?? '',
+            polygon,
+            acceptBooking: row.acceptBooking,
+          });
+        }
       }
       return shapes;
     });
@@ -662,6 +676,94 @@ export class NestDashboardService implements OnModuleInit {
       return distanceKm(area.latitude, area.longitude, lat, lng) <= radiusKm;
     }
     return false;
+  }
+
+  /**
+   * Conditional locality & society detection for a saved address missing society_id.
+   * Requires strictly one matching active society polygon AND an active area_master record.
+   * Never uses a polygon-centre fallback and never overwrites an existing society_id.
+   */
+  private async resolveAndPersistMissingSociety(
+    address: AddressRow,
+    userId: string,
+    societies: SocietyShape[],
+  ): Promise<AddressRow> {
+    if (address.latitude === null || address.longitude === null) {
+      return address;
+    }
+
+    const lat = address.latitude;
+    const lng = address.longitude;
+    const matches = societies.filter(
+      (s) => inBBox(lat, lng, s.polygon) && pointInPolygon(lat, lng, s.polygon.points),
+    );
+
+    // Require strictly one matching active society polygon (no fallback on 0 or multiple)
+    if (matches.length !== 1) {
+      return address;
+    }
+
+    const matchedSociety = matches[0];
+    const societyLocality = matchedSociety.locality.trim();
+    if (!societyLocality) {
+      return address;
+    }
+
+    try {
+      const areaRows = await this.prisma.$queryRaw<{ area_name: string }[]>`
+        SELECT area_name
+        FROM public.area_master
+        WHERE lower(trim(area_name)) = lower(trim(${societyLocality}))
+          AND status = true
+        LIMIT 1`;
+      const matchedAreaName = areaRows[0]?.area_name?.trim() ?? '';
+      if (!matchedAreaName) {
+        return address;
+      }
+
+      const updatedCount = await this.prisma.$executeRaw`
+        UPDATE public.user_address
+        SET locality = ${matchedAreaName},
+            society_id = ${matchedSociety.societyId},
+            updated_at = NOW()
+        WHERE table_id = ${address.table_id}::uuid
+          AND user_id = ${userId}
+          AND (society_id IS NULL OR TRIM(society_id) = '')`;
+
+      if (updatedCount > 0) {
+        return {
+          ...address,
+          locality: matchedAreaName,
+          society_id: matchedSociety.societyId,
+        };
+      }
+
+      // Concurrent update handling: re-read the selected address row
+      const latestRows = await this.prisma.$queryRaw<{
+        society_id: string | null;
+        locality: string | null;
+      }[]>`
+        SELECT society_id, locality
+        FROM public.user_address
+        WHERE table_id = ${address.table_id}::uuid
+          AND user_id = ${userId}
+        LIMIT 1`;
+      const latest = latestRows[0];
+      if (latest && (latest.society_id ?? '').trim()) {
+        return {
+          ...address,
+          society_id: latest.society_id,
+          locality: latest.locality ?? address.locality,
+        };
+      }
+
+      return address;
+    } catch (error) {
+      this.logger.warn(
+        `Society detection failed for address ${address.table_id}: ${(error as Error).message}`,
+      );
+      return address;
+    }
   }
 
   // Finds the society of the address: by society id first, then by the polygon that holds the point

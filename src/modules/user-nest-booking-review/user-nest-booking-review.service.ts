@@ -6,7 +6,11 @@ import { CreateUserNestBookingReviewDto } from './dto/create-user-nest-booking-r
 export class UserNestBookingReviewService {
     constructor(private readonly prisma: PrismaService) { }
 
-    async create({ tableId, rating, review, expertId }: CreateUserNestBookingReviewDto) {
+    async create({ tableId, expertId, ...input }: CreateUserNestBookingReviewDto) {
+        // Treat null or empty values as "not sent" (Prisma skips undefined fields)
+        const rating = input.rating ?? undefined;
+        const review = input.review || undefined;
+
         return this.prisma.$transaction(async (tx) => {
             // 1. Find the booking by table_id
             const booking = await tx.nest_bookings.findUnique({
@@ -42,7 +46,13 @@ export class UserNestBookingReviewService {
                 data: { averageRating },
             });
 
-            return { tableId, expertId, rating, review, averageRating: Number(averageRating) };
+            return {
+                tableId,
+                expertId,
+                rating,
+                review,
+                averageRating: averageRating === undefined ? null : Number(averageRating),
+            };
         });
     }
 }

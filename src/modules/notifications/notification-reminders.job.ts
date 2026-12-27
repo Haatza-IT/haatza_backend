@@ -3,6 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { NotificationsService } from './notifications.service';
+import { blockExtensionsSql } from '../nest-booking/extension-eligibility';
 
 const ENDING_SOON_WINDOW_MIN = 10;
 const LUNCH_ENDING_SOON_WINDOW_MIN = 5;
@@ -49,43 +50,103 @@ export class NotificationRemindersJob {
   }
 
   /**
-   * Ongoing bookings whose effective end time (including extended_duration) is within the next 10 minutes.
+   * Ongoing bookings whose effective end time is within the next 10 minutes.
+   * Uses completed_time as the primary source of truth while ongoing (set on start-service
+   * and shifted forward on verified extension), falling back to started/requested + durations.
+   * Refreshes extension eligibility via blockExtensionsSql before prompting the customer.
    * Never fires for completed, cancelled, or non-ongoing bookings.
    */
   async sendEndingSoonReminders(): Promise<void> {
     try {
-      const rows = await this.prisma.$queryRaw<{
+      const effectiveEndSql = Prisma.sql`(
+        CASE
+          WHEN started_time IS NULL THEN
+            requested_at + COALESCE(duration, interval '0') + COALESCE(extended_duration, interval '0')
+          ELSE
+            COALESCE(
+              completed_time,
+              started_time + COALESCE(duration, interval '0') + COALESCE(extended_duration, interval '0')
+            )
+        END
+      )`;
+
+      const candidates = await this.prisma.$queryRaw<{
         booking_id: string;
         user_id: string | null;
         expert_id: string | null;
         end_time: Date;
+        is_extended: string;
+        extended_duration_sec: number;
+        accept_extended: boolean;
       }[]>(Prisma.sql`
         SELECT booking_id::text AS booking_id,
                user_id,
                expert_id,
-               (
-                 COALESCE(started_time, requested_at)
-                 + COALESCE(duration, interval '0')
-                 + COALESCE(extended_duration, interval '0')
-               ) AS end_time
+               ${effectiveEndSql} AS end_time,
+               COALESCE(is_extended, '') AS is_extended,
+               COALESCE(EXTRACT(EPOCH FROM extended_duration), 0)::int AS extended_duration_sec,
+               COALESCE(accept_extended, false) AS accept_extended
         FROM public.nest_bookings
         WHERE LOWER(TRIM(COALESCE(status_label, ''))) = 'ongoing'
-          AND (
-            COALESCE(started_time, requested_at)
-            + COALESCE(duration, interval '0')
-            + COALESCE(extended_duration, interval '0')
-          ) > NOW()
-          AND (
-            COALESCE(started_time, requested_at)
-            + COALESCE(duration, interval '0')
-            + COALESCE(extended_duration, interval '0')
-          ) <= NOW() + (${ENDING_SOON_WINDOW_MIN}::int * interval '1 minute')
+          AND ${effectiveEndSql} > NOW()
+          AND ${effectiveEndSql} <= NOW() + (${ENDING_SOON_WINDOW_MIN}::int * interval '1 minute')
       `);
 
-      for (const row of rows) {
-        const endMin = Math.floor(new Date(row.end_time).getTime() / 60000);
+      if (candidates.length === 0) return;
 
-        if (row.user_id) {
+      // Refresh extension eligibility live via existing blockExtensionsSql (no duplicated SQL)
+      const expertIds = new Set(
+        candidates
+          .map((r) => (r.expert_id ?? '').trim())
+          .filter(Boolean),
+      );
+      const refreshedExperts = new Set<string>();
+      for (const expertId of expertIds) {
+        try {
+          await this.prisma.$executeRaw(blockExtensionsSql(expertId));
+          refreshedExperts.add(expertId);
+        } catch (err) {
+          this.logger.warn(
+            `blockExtensionsSql refresh failed for expert=${expertId}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+
+      // Re-read accept_extended & extension state after refresh so we never prompt with stale flags
+      const bookingIds = candidates.map((c) => c.booking_id);
+      const freshRows = await this.prisma.$queryRaw<{
+        booking_id: string;
+        is_extended: string;
+        extended_duration_sec: number;
+        accept_extended: boolean;
+      }[]>(Prisma.sql`
+        SELECT booking_id::text AS booking_id,
+               COALESCE(is_extended, '') AS is_extended,
+               COALESCE(EXTRACT(EPOCH FROM extended_duration), 0)::int AS extended_duration_sec,
+               COALESCE(accept_extended, false) AS accept_extended
+        FROM public.nest_bookings
+        WHERE booking_id = ANY(${bookingIds}::uuid[])
+          AND LOWER(TRIM(COALESCE(status_label, ''))) = 'ongoing'
+      `);
+      const freshById = new Map(freshRows.map((r) => [r.booking_id, r]));
+
+      for (const row of candidates) {
+        const endMin = Math.floor(new Date(row.end_time).getTime() / 60000);
+        const expertId = (row.expert_id ?? '').trim();
+        const fresh = freshById.get(row.booking_id);
+        if (!fresh) continue;
+        const extState = (fresh.is_extended ?? '').trim().toLowerCase();
+        const alreadyExtended =
+          extState === 'extended_paid' ||
+          extState === 'extended_payment_review' ||
+          fresh.extended_duration_sec > 0;
+        const eligibleToPrompt =
+          Boolean(expertId) &&
+          refreshedExperts.has(expertId) &&
+          !alreadyExtended &&
+          fresh.accept_extended === true;
+
+        if (row.user_id && eligibleToPrompt) {
           await this.notifications.sendToCustomer(
             row.user_id,
             {

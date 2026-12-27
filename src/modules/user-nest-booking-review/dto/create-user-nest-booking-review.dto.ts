@@ -1,19 +1,20 @@
-import { IsNotEmpty, IsNumber, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 
 export class CreateUserNestBookingReviewDto {
     /** nest_bookings.table_id */
     @IsUUID()
     tableId!: string;
 
+    @IsOptional()
     @IsNumber({ maxDecimalPlaces: 2 })
     @Min(1)
     @Max(5)
-    rating!: number;
+    rating?: number;
 
+    @IsOptional()
     @IsString()
-    @IsNotEmpty()
     @MaxLength(1000)
-    review!: string;
+    review?: string;
 
     @IsString()
     @IsNotEmpty()

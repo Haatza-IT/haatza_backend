@@ -2568,7 +2568,6 @@ export class NestBookingService {
             duplicateWebhook: true,
           },
           notify: null,
-          notifyCustomerPayment: null,
         };
       }
 
@@ -2597,7 +2596,6 @@ export class NestBookingService {
             expert_photo: b.expertPhoto,
           },
           notify: null,
-          notifyCustomerPayment: null,
         };
       }
 
@@ -2801,7 +2799,6 @@ export class NestBookingService {
         !wasConfirmedWithExpert &&
         resolvedStatus.statusLabel === BOOKING_STATUS.ASSIGNED &&
         Boolean(finalExpertId);
-      const shouldNotifyCustomerPayment = !b.paymentStatus && Boolean(paymentId);
 
       return {
         response: {
@@ -2826,40 +2823,12 @@ export class NestBookingService {
             bookingTime: b.bookingTime,
           }
           : null,
-        notifyCustomerPayment: shouldNotifyCustomerPayment
-          ? {
-            bookingId: b.bookingId,
-            customerUserId: b.userId,
-            paymentId,
-          }
-          : null,
       };
     }, { maxWait: 10000, timeout: 15000 });
 
     await this.refreshExtensionEligibility(txOutcome.response.expert_id, bookingId);
 
     // Non-blocking pushes strictly after DB commit so slow Firebase calls never delay booking/webhook responses
-    if (txOutcome.notifyCustomerPayment) {
-      void this.notificationsService.sendToCustomer(
-        txOutcome.notifyCustomerPayment.customerUserId,
-        {
-          title: 'Payment Confirmation',
-          body: 'Your payment for the booking has been verified successfully.',
-          data: {
-            type: 'PAYMENT_CONFIRMED',
-            bookingId: txOutcome.notifyCustomerPayment.bookingId,
-            booking_id: txOutcome.notifyCustomerPayment.bookingId,
-            payment_id: txOutcome.notifyCustomerPayment.paymentId,
-            screen: 'booking_details',
-          },
-        },
-        {
-          key: `payment_confirmed:customer:${txOutcome.notifyCustomerPayment.bookingId}:${txOutcome.notifyCustomerPayment.paymentId}`,
-          ttlSeconds: 7 * 24 * 60 * 60,
-        },
-      );
-    }
-
     if (txOutcome.notify) {
       void this.notifyExpertNewBooking(
         txOutcome.notify.bookingId,

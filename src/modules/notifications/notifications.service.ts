@@ -180,11 +180,6 @@ export class NotificationsService {
     if (!id || !this.prisma) return false;
 
     try {
-      if (dedup) {
-        const allowed = await this.acquireDedupKey(dedup.key, dedup.ttlSeconds);
-        if (!allowed) return false;
-      }
-
       const customer = await this.prisma.userMaster.findUnique({
         where: { userId: id },
         select: { fcmToken: true },
@@ -195,6 +190,11 @@ export class NotificationsService {
           `Skipping customer push (type=${input.data?.type ?? 'unknown'}): no fcmToken for user=${id}`,
         );
         return false;
+      }
+
+      if (dedup) {
+        const allowed = await this.acquireDedupKey(dedup.key, dedup.ttlSeconds);
+        if (!allowed) return false;
       }
 
       return await this.sendToToken({ ...input, token });
@@ -219,11 +219,6 @@ export class NotificationsService {
     if (!id || !this.prisma) return false;
 
     try {
-      if (dedup) {
-        const allowed = await this.acquireDedupKey(dedup.key, dedup.ttlSeconds);
-        if (!allowed) return false;
-      }
-
       const rows = await this.prisma.$queryRaw<{ expert_fcm_token: string | null }[]>(Prisma.sql`
         SELECT expert_fcm_token
         FROM public.user_masters
@@ -236,6 +231,11 @@ export class NotificationsService {
           `Skipping expert push (type=${input.data?.type ?? 'unknown'}): no expert_fcm_token for expert=${id}`,
         );
         return false;
+      }
+
+      if (dedup) {
+        const allowed = await this.acquireDedupKey(dedup.key, dedup.ttlSeconds);
+        if (!allowed) return false;
       }
 
       return await this.sendToToken({ ...input, token });
