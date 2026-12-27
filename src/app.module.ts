@@ -70,7 +70,7 @@ import { InvoiceModule } from './modules/invoice/invoice.module';
 import { ExtendBookingModule } from './modules/extend-booking/extend-booking.module';
 import { ExpertDutySwapModule } from './modules/expert-duty-swap/expert-duty-swap.module';
 import { ExpertDashboardModule } from './modules/expert-dashboard/expert-dashboard.module';
-
+import { ExpertAttendanceModule } from './modules/expert-attendance/expert-attendance.module';
 
 
 
@@ -154,7 +154,8 @@ import { ExpertDashboardModule } from './modules/expert-dashboard/expert-dashboa
     InvoiceModule,
     ExtendBookingModule,
     ExpertDutySwapModule,
-    ExpertDashboardModule
+    ExpertDashboardModule,
+    ExpertAttendanceModule,
   ],
   providers: [
     {

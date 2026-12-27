@@ -176,7 +176,8 @@
       usedAt    DateTime?  @map("used_at")
       createdAt DateTime   @default(now()) @map("created_at")
       user      UserMaster @relation(fields: [userId], references: [userId], onDelete: Cascade)
-
+      nestSalary Decimal? @map("nest_salary") @db.Decimal(10, 2)
+shiftHours Int?     @map("shift_hours") @db.SmallInt
       @@index([userId])
       @@index([expiresAt])
       @@map("password_reset_tokens")
