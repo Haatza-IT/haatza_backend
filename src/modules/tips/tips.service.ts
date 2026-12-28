@@ -113,7 +113,7 @@ export class TipsService {
     private readonly razorpayService: RazorpayService,
     @Inject(NotificationsService)
     private readonly notifications: NotificationsService,
-  ) {}
+  ) { }
 
   /* ================================================================== */
   /* Shared validation helpers                                          */
@@ -204,10 +204,40 @@ export class TipsService {
       `);
     } catch (revertErr) {
       this.logger.error(
-        `Failed to revert initiating claim for booking=${bookingId}: ${
-          revertErr instanceof Error ? revertErr.message : String(revertErr)
+        `Failed to revert initiating claim for booking=${bookingId}: ${revertErr instanceof Error ? revertErr.message : String(revertErr)
         }`,
       );
+    }
+  }
+
+  /**
+   * New balance = existing balance + amount. Creates the wallet on the first credit.
+   * Must run inside the caller's transaction.
+   */
+  private async creditExpertWallet(
+    tx: Prisma.TransactionClient,
+    expertId: string,
+    amount: string,
+    updatedBy: string,
+  ): Promise<void> {
+    // Same lock key as expert check-out, so two wallet rows are never created
+    await tx.$executeRaw(Prisma.sql`
+      SELECT pg_advisory_xact_lock(hashtext(${expertId}))
+    `);
+
+    const updated = await tx.$executeRaw(Prisma.sql`
+      UPDATE public.expert_wallet
+      SET balance = balance + ${amount}::numeric,
+          updated_by = ${updatedBy},
+          updated_at = NOW()
+      WHERE expert_id = ${expertId}
+    `);
+
+    if (updated === 0) {
+      await tx.$executeRaw(Prisma.sql`
+        INSERT INTO public.expert_wallet (expert_id, balance, created_by, updated_by)
+        VALUES (${expertId}, ${amount}::numeric, ${updatedBy}, ${updatedBy})
+      `);
     }
   }
 
@@ -391,8 +421,7 @@ export class TipsService {
       }
     } catch (dbErr) {
       this.logger.error(
-        `DB update failed after creating Razorpay tip order=${createdOrder.orderId} for booking=${bookingId}: ${
-          dbErr instanceof Error ? dbErr.message : String(dbErr)
+        `DB update failed after creating Razorpay tip order=${createdOrder.orderId} for booking=${bookingId}: ${dbErr instanceof Error ? dbErr.message : String(dbErr)
         }`,
       );
       await this.revertInitiationClaim(
@@ -561,7 +590,7 @@ export class TipsService {
 
     const tipDecimal = formatPaiseToDecimalString(storedTipPaise);
 
-    // 5. Atomically update nest_bookings and INSERT a new expert_earnings row inside one transaction
+    // 5. Atomically update nest_bookings, INSERT expert_earnings and credit expert_wallet
     let txResult: { alreadyProcessed: boolean; paymentId: string; tipPaise: bigint; expertId: string };
     try {
       txResult = await this.prisma.$transaction(async (tx) => {
@@ -658,6 +687,9 @@ export class TipsService {
             ${authUserId}
           )
         `);
+
+        // Add the tip to the expert's wallet in the same transaction
+        await this.creditExpertWallet(tx, verified.expertId, tipDecimal, authUserId);
 
         return {
           alreadyProcessed: false,

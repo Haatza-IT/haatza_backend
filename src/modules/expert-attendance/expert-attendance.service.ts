@@ -103,6 +103,9 @@ export class ExpertAttendanceService {
         await this.assertInsideArea(dto.area_name, dto.check_out_latitude, dto.check_out_longitude);
 
         return this.prisma.$transaction(async (tx) => {
+            // One wallet change at a time per expert, so two wallet rows are never created
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${expertId}))`;
+
             const [attendance] = await tx.$queryRaw<{ checked_out: boolean; minutes: number | null }[]>`
                 SELECT check_out_time IS NOT NULL AS checked_out,
                        FLOOR(EXTRACT(EPOCH FROM (NOW() - check_in_time)) / 60)::int AS minutes
@@ -137,10 +140,21 @@ export class ExpertAttendanceService {
                     updated_at = NOW()
                 WHERE attendance_id = ${dto.attendance_id}`;
 
-            await tx.$executeRaw`
+            const salaryRows = await tx.$queryRaw<{ amount: string }[]>`
                 UPDATE expert_earnings
                 SET status = ${salaryStatus}, updated_by = ${userId}, updated_at = NOW()
-                WHERE attendance_id = ${dto.attendance_id} AND reason = 'salary'`;
+                WHERE attendance_id = ${dto.attendance_id} AND reason = 'salary'
+                RETURNING total_earnings::text AS amount`;
+
+            const credited = salaryStatus === 'credit' ? (salaryRows[0]?.amount ?? '0') : '0';
+            if (Number(credited) > 0) {
+                await this.addToWallet(tx, expertId, credited, userId);
+            }
+
+            const [wallet] = await tx.$queryRaw<{ balance: number }[]>`
+                SELECT balance::float8 AS balance FROM expert_wallet
+                WHERE expert_id = ${expertId}
+                LIMIT 1`;
 
             return {
                 success: true,
@@ -151,9 +165,25 @@ export class ExpertAttendanceService {
                     total_worked_hours: hours,
                     shift_hours: expert.shift_hours,
                     salary_status: salaryStatus,
+                    wallet_credited: Number(credited),
+                    wallet_balance: wallet?.balance ?? 0,
                 },
             };
         });
+    }
+
+    /** New balance = existing balance + amount. Creates the wallet on the first credit. */
+    private async addToWallet(db: Db, expertId: string, amount: string, userId: string) {
+        const updated = await db.$executeRaw`
+            UPDATE expert_wallet
+            SET balance = balance + ${amount}::numeric, updated_by = ${userId}, updated_at = NOW()
+            WHERE expert_id = ${expertId}`;
+
+        if (updated === 0) {
+            await db.$executeRaw`
+                INSERT INTO expert_wallet (expert_id, balance, created_by, updated_by)
+                VALUES (${expertId}, ${amount}::numeric, ${userId}, ${userId})`;
+        }
     }
 
     private async getExpert(db: Db, expertId: string): Promise<ExpertRow> {
