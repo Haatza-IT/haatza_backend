@@ -12,11 +12,16 @@ export class UserNestBookingReviewService {
         const review = input.review || undefined;
 
         return this.prisma.$transaction(async (tx) => {
-            // 1. Find the booking by table_id
-            const booking = await tx.nest_bookings.findUnique({
-                where: { table_id: tableId },
-                select: { expert_id: true },
-            });
+            // 1. tableId usually carries the booking_id; fall back to table_id
+            const booking =
+                (await tx.nest_bookings.findUnique({
+                    where: { booking_id: tableId },
+                    select: { booking_id: true, expert_id: true },
+                })) ??
+                (await tx.nest_bookings.findUnique({
+                    where: { table_id: tableId },
+                    select: { booking_id: true, expert_id: true },
+                }));
             if (!booking) throw new NotFoundException('Booking not found');
             if (booking.expert_id !== expertId) {
                 throw new BadRequestException('Expert does not match this booking');
@@ -29,7 +34,7 @@ export class UserNestBookingReviewService {
 
             // 2. Save the rating and review on the booking
             await tx.nest_bookings.update({
-                where: { table_id: tableId },
+                where: { booking_id: booking.booking_id },
                 data: { rating, review, updated_at: new Date() },
             });
 
