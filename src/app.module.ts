@@ -73,6 +73,7 @@ import { ExpertDashboardModule } from './modules/expert-dashboard/expert-dashboa
 import { ExpertAttendanceModule } from './modules/expert-attendance/expert-attendance.module';
 import { ExpertBreakModule } from './modules/expert-break/expert-break.module';
 import { ExpertLeaveRequestModule } from './modules/expertleave-request/expertleave-request.module';
+import { ExpertEarningsModule } from './modules/expert-earnings/expert-earnings.module';
 
 
 
@@ -158,7 +159,8 @@ import { ExpertLeaveRequestModule } from './modules/expertleave-request/expertle
     ExpertDashboardModule,
     ExpertAttendanceModule,
     ExpertBreakModule,
-    ExpertLeaveRequestModule
+    ExpertLeaveRequestModule,
+    ExpertEarningsModule
   ],
   providers: [
     {
