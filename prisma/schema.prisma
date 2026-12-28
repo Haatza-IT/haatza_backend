@@ -272,6 +272,7 @@ model AreaMaster {
   updatedBy      String?  @map("updated_by") @db.VarChar(50)
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+   tableId             String   @unique @default(dbgenerated("gen_random_uuid()")) @map("table_id") @db.Uuid
 
   @@index([status, city], map: "idx_area_master_status_city")
   @@map("area_master")
@@ -292,6 +293,13 @@ model NestDuration {
   updatedBy           String?  @map("updated_by") @db.VarChar(50)
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  govtTax             Int?     @default(0) @map("govt_tax")
+  expertMobilityFee   Decimal? @default(0) @map("expert_mobility_fee") @db.Decimal(10, 2)
+  platformFee         Decimal? @default(0) @map("platform_fee") @db.Decimal(10, 2)
+  acceptInstance      Boolean? @default(false) @map("accept_instance")
+  acceptSchedule      Boolean? @default(false) @map("accept_schedule")
+  extendDetails       Json     @default("[]") @map("extend_details")
+   tableId             String   @unique @default(dbgenerated("gen_random_uuid()")) @map("table_id") @db.Uuid
 
   @@id([duration, areaName])
   @@index([areaName], map: "idx_nest_duration_area_name")

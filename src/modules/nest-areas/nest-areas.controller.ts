@@ -3,69 +3,56 @@ import {
   Get,
   Post,
   Body,
-  Param,
+  ParseUUIDPipe,
   Query,
   HttpCode,
   HttpStatus,
-  UseGuards,
   Inject,
 } from '@nestjs/common';
 import { Throttle, seconds } from '@nestjs/throttler';
 import { NestAreasService } from './nest-areas.service';
-import { AdminAuthGuard } from '../../common/guards/admin-auth.guard';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import {
   createNestAreaSchema,
   queryNestAreasSchema,
+  checkAreaSchema,
   type CreateNestAreaInput,
   type QueryNestAreasInput,
+  type CheckAreaInput,
 } from './nest-areas.schema';
-import type {
-  CreateAreaResponse,
-  AreaDetailResponse,
-  AreaListResponse,
-} from './nest-areas.types';
 
-@Controller('nest-areas')
-@UseGuards(AdminAuthGuard)
+@Controller()
 @Throttle({ default: { limit: 60, ttl: seconds(60) } })
 export class NestAreasController {
   constructor(
     @Inject(NestAreasService)
     private readonly nestAreasService: NestAreasService,
-  ) {}
+  ) { }
 
-  /**
-   * API 1: POST /nest-areas
-   * Admin-only. Creates 1 area and its durations in an atomic transaction.
-   */
-  @Post()
+  @Post('createArea')
   @HttpCode(HttpStatus.CREATED)
-  async createArea(
+  createArea(
     @Body(new ZodValidationPipe(createNestAreaSchema)) body: CreateNestAreaInput,
-  ): Promise<CreateAreaResponse> {
+  ) {
     return this.nestAreasService.createAreaWithDurations(body);
   }
 
-  /**
-   * API 2: GET /nest-areas
-   * Admin-only. Returns paginated list of areas.
-   */
-  @Get()
-  @HttpCode(HttpStatus.OK)
-  async listAreas(
+  @Get('getNestAreas')
+  listAreas(
     @Query(new ZodValidationPipe(queryNestAreasSchema)) query: QueryNestAreasInput,
-  ): Promise<AreaListResponse> {
+  ) {
     return this.nestAreasService.listAreas(query);
   }
 
-  /**
-   * API 3: GET /nest-areas/:areaName
-   * Admin-only. Returns area with all its durations ordered by sequence.
-   */
-  @Get(':areaName')
-  @HttpCode(HttpStatus.OK)
-  async getAreaByName(@Param('areaName') areaName: string): Promise<AreaDetailResponse> {
-    return this.nestAreasService.getAreaByName(areaName);
+  @Get('checkAreaName')
+  checkArea(
+    @Query(new ZodValidationPipe(checkAreaSchema)) query: CheckAreaInput,
+  ) {
+    return this.nestAreasService.checkArea(query.areaName);
+  }
+
+  @Get('getNestAreaDetails')
+  getAreaDetails(@Query('tableId', ParseUUIDPipe) tableId: string) {
+    return this.nestAreasService.getAreaById(tableId);
   }
 }
