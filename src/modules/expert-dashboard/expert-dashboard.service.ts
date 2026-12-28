@@ -30,9 +30,11 @@ interface BookingRow {
 interface EarningRow {
     reason: string;
     total: number;
+    status: string | null;
 }
 
 interface AttendanceRow {
+    attendance_id: string;
     attendance_date: string;
     check_in_time: Date | null;
     check_out_time: Date | null;
@@ -55,6 +57,7 @@ export class ExpertDashboardService {
             success: true,
             message: 'Expert dashboard retrieved successfully',
             data: {
+                expert_id: expertId,
                 is_nest_expert: profile.is_nest_expert,
                 primary_location: profile.primary_location,
                 wallet_balance: walletBalance,
@@ -93,20 +96,25 @@ export class ExpertDashboardService {
     private async getBonusTotals(expertId: string, from: string, to: string) {
         const reasons = Object.values(BONUS_REASONS).flat();
 
+        // Newest first, so the first match below is the latest row
         const rows = await this.prisma.$queryRaw<EarningRow[]>`
             SELECT regexp_replace(lower(reason), '[ _-]', '', 'g') AS reason,
-                   COALESCE(SUM(total_earnings), 0)::float8 AS total
+                   total_earnings::float8 AS total,
+                   status
             FROM expert_earnings
             WHERE expert_id = ${expertId}
               AND attendance_date BETWEEN ${from}::date AND ${to}::date
               AND regexp_replace(lower(reason), '[ _-]', '', 'g') = ANY(${reasons}::text[])
-            GROUP BY 1`;
+            ORDER BY attendance_date DESC, created_at DESC`;
 
-        const totalFor = (key: BonusKey) => ({
-            total_earnings: rows
-                .filter((r) => BONUS_REASONS[key].includes(r.reason))
-                .reduce((sum, r) => sum + r.total, 0),
-        });
+        const totalFor = (key: BonusKey) => {
+            const matches = rows.filter((r) => BONUS_REASONS[key].includes(r.reason));
+
+            return {
+                total_earnings: matches.reduce((sum, r) => sum + r.total, 0),
+                status: matches[0]?.status ?? '',
+            };
+        };
 
         return {
             attendance_bonus: totalFor('attendance_bonus'),
@@ -118,7 +126,7 @@ export class ExpertDashboardService {
 
     private async getTodayAttendance(expertId: string) {
         const rows = await this.prisma.$queryRaw<AttendanceRow[]>`
-            SELECT attendance_date::text AS attendance_date, check_in_time, check_out_time
+            SELECT attendance_id, attendance_date::text AS attendance_date, check_in_time, check_out_time
             FROM expert_attendance
             WHERE expert_id = ${expertId}
               AND attendance_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date
@@ -132,6 +140,7 @@ export class ExpertDashboardService {
         else if (row?.check_in_time) status = 'checked in';
 
         return {
+            attendance_id: row?.attendance_id ?? '',
             status,
             check_in_time: row?.check_in_time?.toISOString() ?? '',
             check_out_time: row?.check_out_time?.toISOString() ?? '',
