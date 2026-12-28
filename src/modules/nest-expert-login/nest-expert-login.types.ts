@@ -5,6 +5,7 @@ export interface ExpertLoginData {
   phone_number: string;
   expert_fcm_token: string;
   expert_id: string;
+  expert_photo: string;
   is_nest_expert: boolean;
 }
 
@@ -24,14 +25,14 @@ export interface CheckExpertStatusData {
 
 export type CheckExpertStatusResponse =
   | {
-      success: true;
-      message: string;
-      data: CheckExpertStatusData;
-    }
+    success: true;
+    message: string;
+    data: CheckExpertStatusData;
+  }
   | {
-      success: false;
-      message: string;
-    };
+    success: false;
+    message: string;
+  };
 
 export interface ExpertVerifyOtpData {
   user_id: string;
@@ -40,6 +41,7 @@ export interface ExpertVerifyOtpData {
   phone_number: string;
   expert_fcm_token: string;
   expert_id: string;
+  expert_photo: string;
   is_nest_expert: boolean;
 }
 

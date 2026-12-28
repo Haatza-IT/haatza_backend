@@ -71,9 +71,8 @@ export async function buildInvoicePdf(d: InvoiceData, publicUrl: string): Promis
     // Header
     doc.roundedRect(36, -10, 90, 64, 10).fill('#0050ff');
     doc.image(asset('haatza-logo.png'), 46, 18, { width: 70 });
-    doc.rect(391, 36, 168, 33).lineWidth(0.5).strokeColor('#c9ced8').stroke();
+    doc.rect(391, 36, 168, 22).lineWidth(0.5).strokeColor('#c9ced8').stroke();
     text('Tax invoice', 391, 42, 9, 'b', '#1a2236', { width: 158, align: 'right' });
-    text('(on behalf of professional)', 391, 54, 9, 'b', '#1a2236', { width: 158, align: 'right' });
 
     // Parties
     const block = (title: string, x: number, fields: [string, string][]) => {
@@ -96,8 +95,9 @@ export async function buildInvoicePdf(d: InvoiceData, publicUrl: string): Promis
         ['Place of supply', 'Karnataka (29)'],
     ]);
     block('From (service provider)', 309, [
-        ['Name', d.professionalName],
-        ['Address', d.professionalAddress],
+        ['Name', 'Haatza India Private Limited'],
+        ['Address', '#126, RNS Plaza, KIADB Layout, 1st Main, near Tech Mahindra Gate 1, Electronic City Phase 2, Doddanagamangala Road, Bengaluru, Karnataka 560100'],
+        ['GSTIN', '29AAICH1028G1ZP'],
     ]);
 
     // Charges
@@ -127,6 +127,7 @@ export async function buildInvoicePdf(d: InvoiceData, publicUrl: string): Promis
     doc.image(qr, 44, 735, { width: 45 });
     text('Scan to verify', 36, 792, 7, 'r', '#6b7280');
     text('For Haatza India Private Limited', 340, 735, 8, 'b', '#1a2236', { width: 219, align: 'right' });
+    doc.image(asset('signature.png'), 429, 746, { fit: [130, 37], align: 'right', valign: 'bottom' });
     line(376, 559, 785);
     text('Authorised signatory', 376, 792, 7, 'r', '#6b7280', { width: 183, align: 'right' });
     text(

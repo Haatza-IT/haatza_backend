@@ -39,6 +39,7 @@ interface UserExpertLoginRow {
   status: boolean;
   expert_fcm_token: string | null;
   expert_id: string | null;
+  expert_photo: string | null;
 }
 
 interface UserExpertStatusRow {
@@ -132,7 +133,8 @@ export class NestExpertLoginService {
         "isNestExpert",
         status,
         expert_fcm_token,
-        expert_id
+        expert_id,
+        expert_photo
       FROM user_masters
       WHERE email = ${dto.email}
       LIMIT 1
@@ -184,6 +186,7 @@ export class NestExpertLoginService {
         phone_number: user.phoneNumber ?? '',
         expert_fcm_token: currentFcmToken,
         expert_id: user.expert_id ?? '',
+        expert_photo: user.expert_photo ?? '',
         is_nest_expert: Boolean(user.isNestExpert),
       },
     };
@@ -284,7 +287,8 @@ export class NestExpertLoginService {
           "isNestExpert",
           status,
           expert_fcm_token,
-          expert_id
+          expert_id,
+          expert_photo
         FROM user_masters
         WHERE "phoneNumber" = ${dto.phone_number}
         LIMIT 1
@@ -418,6 +422,7 @@ export class NestExpertLoginService {
         phone_number: user.phoneNumber ?? '',
         expert_fcm_token: user.expert_fcm_token ?? '',
         expert_id: user.expert_id ?? '',
+        expert_photo: user.expert_photo ?? '',
         is_nest_expert: Boolean(user.isNestExpert),
       },
     };
