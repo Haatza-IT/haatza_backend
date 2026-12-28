@@ -159,9 +159,8 @@ export class ExpertAttendanceService {
     private async getExpert(db: Db, expertId: string): Promise<ExpertRow> {
         const [expert] = await db.$queryRaw<ExpertRow[]>`
             SELECT u.name, u.nest_salary::text AS salary, u.shift_hours::int AS shift_hours,
-                   m.attendance_bonus::text AS bonus
+                   COALESCE(u.attendance_bonus, 0)::text AS bonus
             FROM user_masters u
-            JOIN expert_masters m ON m.expert_id = u.expert_id
             WHERE u.expert_id = ${expertId} AND u."isNestExpert" AND u.status`;
 
         if (!expert) throw new NotFoundException('Active expert not found');

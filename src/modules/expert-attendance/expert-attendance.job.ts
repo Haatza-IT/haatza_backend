@@ -33,9 +33,8 @@ export class ExpertAttendanceJob {
             const experts = await this.prisma.$queryRaw<{ expert_id: string }[]>`
                 SELECT u.expert_id
                 FROM user_masters u
-                JOIN expert_masters m ON m.expert_id = u.expert_id
                 WHERE u."isNestExpert" AND u.status AND u.nest_salary IS NOT NULL
-                  AND u.shift_hours IS NOT NULL AND m.date_of_join <= ${day}::date`;
+                  AND u.shift_hours IS NOT NULL AND u."createdAt"::date <= ${day}::date`;
 
             for (const { expert_id } of experts) {
                 try {

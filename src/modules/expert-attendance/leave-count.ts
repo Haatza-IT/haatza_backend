@@ -12,16 +12,16 @@ export async function countLeaveDays(db: Db, expertId: string, until: string): P
 
     const rows = await db.$queryRaw<{ total: number }[]>`
         SELECT count(*)::int AS total
-        FROM expert_masters m
+        FROM user_masters u
         CROSS JOIN LATERAL generate_series(
-            GREATEST(date_trunc('month', ${until}::date)::date, m.date_of_join, ${goLive}::date),
+            GREATEST(date_trunc('month', ${until}::date)::date, u."createdAt"::date, ${goLive}::date),
             ${until}::date,
             interval '1 day'
         ) AS d
-        WHERE m.expert_id = ${expertId}
+        WHERE u.expert_id = ${expertId}
           AND NOT EXISTS (
               SELECT 1 FROM expert_attendance a
-              WHERE a.expert_id = m.expert_id AND a.attendance_date = d::date
+              WHERE a.expert_id = u.expert_id AND a.attendance_date = d::date
           )`;
     return rows[0]?.total ?? 0;
 }

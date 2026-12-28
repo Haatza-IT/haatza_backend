@@ -45,4 +45,19 @@ export class ExpertDutySwapService {
 
         return { message: 'Fetched successfully', data };
     }
+
+    // New API
+    async getExpertLocations(expertId: string) {
+        const expert = await this.prisma.userMaster.findUnique({
+            where: { expertId },
+            select: {
+                expertId: true,
+                nestPrimaryLocation: true,
+                nestSecondaryLocation: true,
+            },
+        });
+        if (!expert) throw new NotFoundException('Expert not found');
+
+        return { message: 'Fetched successfully', data: expert };
+    }
 }

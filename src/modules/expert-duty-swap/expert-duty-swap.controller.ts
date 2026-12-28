@@ -17,4 +17,11 @@ export class ExpertDutySwapController {
         if (!expertId) throw new BadRequestException('expert_id is required');
         return this.service.findByExpert(expertId);
     }
+
+    // New API
+    @Get('locations')
+    getExpertLocations(@Query('expert_id') expertId: string) {
+        if (!expertId) throw new BadRequestException('expert_id is required');
+        return this.service.getExpertLocations(expertId);
+    }
 }
