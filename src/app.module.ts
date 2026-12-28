@@ -72,7 +72,7 @@ import { ExpertDutySwapModule } from './modules/expert-duty-swap/expert-duty-swa
 import { ExpertDashboardModule } from './modules/expert-dashboard/expert-dashboard.module';
 import { ExpertAttendanceModule } from './modules/expert-attendance/expert-attendance.module';
 import { ExpertBreakModule } from './modules/expert-break/expert-break.module';
-
+import { ExpertLeaveRequestModule } from './modules/expertleave-request/expertleave-request.module';
 
 
 
@@ -157,7 +157,8 @@ import { ExpertBreakModule } from './modules/expert-break/expert-break.module';
     ExpertDutySwapModule,
     ExpertDashboardModule,
     ExpertAttendanceModule,
-    ExpertBreakModule
+    ExpertBreakModule,
+    ExpertLeaveRequestModule
   ],
   providers: [
     {

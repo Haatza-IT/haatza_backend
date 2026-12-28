@@ -1,4 +1,4 @@
-import { IsISO8601, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { IsIn, IsISO8601, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 
 const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 
@@ -22,10 +22,8 @@ export class CreateExpertLeaveRequestDto {
     @IsISO8601({ strict: true })
     leave_date!: string;
 
-    @IsString()
-    @IsNotEmpty()
-    @MaxLength(20)
-    type!: string;
+    @IsIn(['full_day', 'half_day'], { message: 'type must be full_day or half_day' })
+    type!: 'full_day' | 'half_day';
 
     @IsOptional()
     @Matches(TIME_REGEX, { message: 'start_time must be HH:mm or HH:mm:ss' })

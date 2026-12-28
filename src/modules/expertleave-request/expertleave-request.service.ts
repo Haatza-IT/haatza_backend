@@ -10,11 +10,19 @@ export class ExpertLeaveRequestService {
         const startTime = this.toTime(dto.start_time);
         const endTime = this.toTime(dto.end_time);
 
-        if (!!startTime !== !!endTime) {
-            throw new BadRequestException('Send both start_time and end_time, or neither');
-        }
-        if (startTime && endTime && endTime <= startTime) {
-            throw new BadRequestException('end_time must be after start_time');
+        if (dto.type === 'half_day') {
+            if (!startTime || !endTime) {
+                throw new BadRequestException('Both start_time and end_time are required for half_day leave');
+            }
+            if (endTime <= startTime) {
+                throw new BadRequestException('end_time must be after start_time');
+            }
+        } else if (dto.type === 'full_day') {
+            if (startTime || endTime) {
+                throw new BadRequestException('start_time and end_time must not be sent for full_day leave');
+            }
+        } else {
+            throw new BadRequestException('type must be full_day or half_day');
         }
 
         await this.ensureExpertExists(dto.expert_id);
@@ -66,9 +74,9 @@ export class ExpertLeaveRequestService {
     }
 
     private async ensureExpertExists(expertId: string) {
-        const expert = await this.prisma.expert_masters.findUnique({
-            where: { expert_id: expertId },
-            select: { expert_id: true },
+        const expert = await this.prisma.userMaster.findUnique({
+            where: { expertId },
+            select: { expertId: true },
         });
         if (!expert) {
             throw new NotFoundException('Expert not found');
