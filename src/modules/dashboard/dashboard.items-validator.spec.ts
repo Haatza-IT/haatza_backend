@@ -91,7 +91,7 @@ describe('validateAndSanitizeWidgetItems', () => {
     );
 
     assert.equal(res.valid, false);
-    assert.ok(res.errors.some((e) => e.path === 'items[0].title'));
+    assert.ok(res.errors.some((e: any) => e.path === 'items[0].title'));
   });
 
   it('3. rejects too many items (excluding _section from count)', () => {

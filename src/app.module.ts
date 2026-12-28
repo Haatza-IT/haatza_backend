@@ -71,6 +71,7 @@ import { ExtendBookingModule } from './modules/extend-booking/extend-booking.mod
 import { ExpertDutySwapModule } from './modules/expert-duty-swap/expert-duty-swap.module';
 import { ExpertDashboardModule } from './modules/expert-dashboard/expert-dashboard.module';
 import { ExpertAttendanceModule } from './modules/expert-attendance/expert-attendance.module';
+import { ExpertBreakModule } from './modules/expert-break/expert-break.module';
 
 
 
@@ -156,6 +157,7 @@ import { ExpertAttendanceModule } from './modules/expert-attendance/expert-atten
     ExpertDutySwapModule,
     ExpertDashboardModule,
     ExpertAttendanceModule,
+    ExpertBreakModule
   ],
   providers: [
     {
