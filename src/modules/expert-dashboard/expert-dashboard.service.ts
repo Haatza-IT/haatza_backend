@@ -60,6 +60,8 @@ export class ExpertDashboardService {
                 expert_id: expertId,
                 is_nest_expert: profile.is_nest_expert,
                 primary_location: profile.primary_location,
+                rating: profile.rating,
+                total_jobs: profile.total_jobs,
                 wallet_balance: walletBalance,
                 ...bonuses,
                 today_attendance: todayAttendance,
@@ -69,9 +71,11 @@ export class ExpertDashboardService {
     }
 
     private async getExpertProfile(expertId: string) {
-        const rows = await this.prisma.$queryRaw<{ is_nest_expert: boolean; primary_location: string[] | null }[]>`
+        const rows = await this.prisma.$queryRaw<{ is_nest_expert: boolean; primary_location: string[] | null; rating: number; total_jobs: number }[]>`
             SELECT "isNestExpert" AS is_nest_expert,
-                   nest_primary_location AS primary_location
+                   nest_primary_location AS primary_location,
+                   average_rating::float8 AS rating,
+                   total_jobs
             FROM user_masters
             WHERE expert_id = ${expertId}
             LIMIT 1`;
@@ -79,6 +83,8 @@ export class ExpertDashboardService {
         return {
             is_nest_expert: rows[0]?.is_nest_expert ?? false,
             primary_location: rows[0]?.primary_location ?? [],
+            rating: rows[0]?.rating ?? 0,
+            total_jobs: rows[0]?.total_jobs ?? 0,
         };
     }
 
