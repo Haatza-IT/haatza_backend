@@ -74,6 +74,7 @@ import { ExpertAttendanceModule } from './modules/expert-attendance/expert-atten
 import { ExpertBreakModule } from './modules/expert-break/expert-break.module';
 import { ExpertLeaveRequestModule } from './modules/expertleave-request/expertleave-request.module';
 import { ExpertEarningsModule } from './modules/expert-earnings/expert-earnings.module';
+import { AppVersionModule } from './modules/app-version/app-version.module';
 
 
 
@@ -160,7 +161,8 @@ import { ExpertEarningsModule } from './modules/expert-earnings/expert-earnings.
     ExpertAttendanceModule,
     ExpertBreakModule,
     ExpertLeaveRequestModule,
-    ExpertEarningsModule
+    ExpertEarningsModule,
+    AppVersionModule
   ],
   providers: [
     {
