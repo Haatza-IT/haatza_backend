@@ -29,25 +29,23 @@ const money = (n: number) => `₹${n.toFixed(2)}`;
 const sum = (rows: Row[]) => Math.round(rows.reduce((t, r) => t + r[1], 0) * 100) / 100;
 
 export function totals(d: InvoiceData) {
-    const booked: Row[] = [
-        ['Selling price', d.sellingPrice],
+    const extended = d.extendedAmount > 0;
+    const add = (a: number, b: number) => Math.round((a + (extended ? b : 0)) * 100) / 100;
+    const igst = add(d.igst, d.extendedIgst);
+
+    const rows: Row[] = [
+        ['Househelp service charge', d.sellingPrice],
+        ...(extended ? ([['Extended amount', d.extendedAmount]] as Row[]) : []),
         ['Mobility fee', d.mobilityFee],
         ['Platform fee', d.platformFee],
         ...(d.surgeFee > 0 ? ([['Surge fee', d.surgeFee]] as Row[]) : []),
-        ['CGST @ 2.5%', d.cgst],
-        ['SGST @ 2.5%', d.sgst],
-        ...(d.igst > 0 ? ([['IGST', d.igst]] as Row[]) : []),
     ];
-    const extended: Row[] =
-        d.extendedAmount > 0
-            ? [
-                ['Extended amount', d.extendedAmount],
-                ['Extended CGST @ 2.5%', d.extendedCgst],
-                ['Extended SGST @ 2.5%', d.extendedSgst],
-                ...(d.extendedIgst > 0 ? ([['Extended IGST', d.extendedIgst]] as Row[]) : []),
-            ]
-            : [];
-    return { booked, extended, grand: sum([...booked, ...extended]) };
+    const taxes: Row[] = [
+        ['CGST', add(d.cgst, d.extendedCgst)],
+        ['SGST', add(d.sgst, d.extendedSgst)],
+        ...(igst > 0 ? ([['IGST', igst]] as Row[]) : []),
+    ];
+    return { rows, taxes, subtotal: sum(rows), grand: sum([...rows, ...taxes]) };
 }
 
 export async function buildInvoicePdf(d: InvoiceData, publicUrl: string): Promise<Buffer> {
@@ -67,6 +65,7 @@ export async function buildInvoicePdf(d: InvoiceData, publicUrl: string): Promis
         doc.font(font).fontSize(size).fillColor(color).text(s, x, y, opts);
     const line = (x1: number, x2: number, y: number) =>
         doc.moveTo(x1, y).lineTo(x2, y).lineWidth(0.5).strokeColor('#e3e6ec').stroke();
+    const amount = { width: 150, align: 'right' as const };
 
     // Header
     doc.roundedRect(36, -10, 90, 64, 10).fill('#0050ff');
@@ -101,27 +100,38 @@ export async function buildInvoicePdf(d: InvoiceData, publicUrl: string): Promis
     ]);
 
     // Charges
+    const { rows, taxes, subtotal, grand } = totals(d);
     let y = leftEnd + 10;
-    const table = (title: string, rows: Row[]) => {
-        doc.rect(36, y, 523, 26).fill('#eef0f4');
-        text(title, 45, y + 9, 8, 'b');
-        text('Amount', 400, y + 9, 8, 'b', '#1a2236', { width: 150, align: 'right' });
-        y += 26;
-        for (const [label, value, bold] of [...rows.map((r) => [...r, false]), ['Subtotal', sum(rows), true]] as [string, number, boolean][]) {
-            text(label, 45, y + 7, bold ? 8 : 7.5, bold ? 'b' : 'r');
-            text(money(value), 400, y + 7, bold ? 8 : 7.5, bold ? 'b' : 'r', '#1a2236', { width: 150, align: 'right' });
-            y += 22;
-            line(36, 559, y);
-        }
-        y += 12;
-    };
-    const { booked, extended, grand } = totals(d);
-    table('Booked service (SAC 999729)', booked);
-    if (extended.length) table('Service extension charges', extended);
 
+    doc.rect(36, y, 523, 26).fill('#eef0f4');
+    text('Househelp service (SAC 999729)', 45, y + 9, 8, 'b');
+    text('Amount', 400, y + 9, 8, 'b', '#1a2236', amount);
+    y += 26;
+    for (const [label, value] of rows) {
+        text(label, 45, y + 7, 7.5);
+        text(money(value), 400, y + 7, 7.5, 'r', '#1a2236', amount);
+        y += 22;
+        line(36, 559, y);
+    }
+
+    // Subtotal
+    doc.rect(36, y, 523, 28).fill('#eef0f4');
+    text('Subtotal', 45, y + 9, 9.5, 'b');
+    text(money(subtotal), 400, y + 9, 9.5, 'b', '#1a2236', amount);
+    y += 28;
+
+    // Taxes
+    for (const [label, value] of taxes) {
+        text(label, 380, y + 7, 7.5);
+        text(money(value), 400, y + 7, 7.5, 'r', '#1a2236', amount);
+        y += 22;
+    }
+
+    // Grand total
+    y += 12;
     doc.rect(36, y, 523, 28).fill('#eef0f4');
     text('Grand total', 45, y + 9, 9.5, 'b');
-    text(money(grand), 400, y + 9, 9.5, 'b', '#1a2236', { width: 150, align: 'right' });
+    text(money(grand), 400, y + 9, 9.5, 'b', '#1a2236', amount);
 
     // Footer
     doc.image(qr, 44, 735, { width: 45 });
