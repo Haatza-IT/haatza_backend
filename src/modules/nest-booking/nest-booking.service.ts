@@ -1966,6 +1966,18 @@ export class NestBookingService {
       dto.razorpay_signature,
     );
     if (!isValidSignature) {
+      const sigDebug = this.razorpayService.getSignatureDebugInfo();
+      this.logger.warn(
+        `SIGDEBUG ${JSON.stringify({
+          endpoint: 'POST /verifypayment',
+          key_id: sigDebug.keyId,
+          secret_sha256_prefix: sigDebug.secretSha256Prefix,
+          booking_id: booking.bookingId,
+          order_id: dto.razorpay_order_id,
+          payment_id: dto.razorpay_payment_id,
+          signature: dto.razorpay_signature,
+        })}`,
+      );
       this.logger.warn(`Invalid Razorpay signature on verifypayment for booking ${booking.bookingId}`);
       throw new BadRequestException({
         success: false,

@@ -514,6 +514,18 @@ export class WalletPaymentService {
       dto.razorpay_signature,
     );
     if (!isSignatureValid) {
+      const sigDebug = this.razorpayService.getSignatureDebugInfo();
+      this.logger.warn(
+        `SIGDEBUG ${JSON.stringify({
+          endpoint: 'POST /verify-wallet-payment',
+          key_id: sigDebug.keyId,
+          secret_sha256_prefix: sigDebug.secretSha256Prefix,
+          transaction_id: txRow.id,
+          order_id: storedOrderId,
+          payment_id: dto.razorpay_payment_id,
+          signature: dto.razorpay_signature,
+        })}`,
+      );
       this.logger.warn(`Invalid Razorpay wallet signature rejected for tx=${txRow.id}`);
       throw new BadRequestException({
         success: false,

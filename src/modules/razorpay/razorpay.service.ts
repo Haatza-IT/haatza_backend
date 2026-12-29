@@ -141,6 +141,20 @@ export class RazorpayService {
   }
 
   /**
+   * TEMPORARY SIGDEBUG helper: returns only the public key ID and the first 8 chars
+   * of SHA-256 of the trimmed secret used by RazorpayService (never returns the secret).
+   */
+  getSignatureDebugInfo(): { keyId: string; secretSha256Prefix: string } {
+    const { keyId, keySecret } = this.getCredentials();
+    const secretSha256Prefix = crypto
+      .createHash('sha256')
+      .update(keySecret)
+      .digest('hex')
+      .slice(0, 8);
+    return { keyId, secretSha256Prefix };
+  }
+
+  /**
    * Verifies Razorpay Checkout signature: HMAC SHA256("order_id|payment_id", RAZORPAY_KEY_SECRET).
    * Uses timing-safe comparison and never logs signatures or secrets.
    */
