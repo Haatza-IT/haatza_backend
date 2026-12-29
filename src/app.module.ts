@@ -75,7 +75,7 @@ import { ExpertBreakModule } from './modules/expert-break/expert-break.module';
 import { ExpertLeaveRequestModule } from './modules/expertleave-request/expertleave-request.module';
 import { ExpertEarningsModule } from './modules/expert-earnings/expert-earnings.module';
 import { AppVersionModule } from './modules/app-version/app-version.module';
-
+import { NestPassModule } from './modules/nestpass/nestpass.module';
 
 
 @Module({
@@ -162,7 +162,8 @@ import { AppVersionModule } from './modules/app-version/app-version.module';
     ExpertBreakModule,
     ExpertLeaveRequestModule,
     ExpertEarningsModule,
-    AppVersionModule
+    AppVersionModule,
+    NestPassModule
   ],
   providers: [
     {
