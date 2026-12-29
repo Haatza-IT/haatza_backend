@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 
-const LATEST_VERSION = '3.4.6';
+const LATEST_VERSION = '4.0.0';
 
 // Standard version check. Replace with the original Wix function if you get it.
 function isNewerVersion(latest: string, current: string): boolean {
