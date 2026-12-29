@@ -76,7 +76,7 @@ import { ExpertLeaveRequestModule } from './modules/expertleave-request/expertle
 import { ExpertEarningsModule } from './modules/expert-earnings/expert-earnings.module';
 import { AppVersionModule } from './modules/app-version/app-version.module';
 import { NestPassModule } from './modules/nestpass/nestpass.module';
-
+import { GetAllPassUsageModule } from './modules/getallpassusage/getallpassusage.module';
 
 @Module({
   imports: [
@@ -163,7 +163,8 @@ import { NestPassModule } from './modules/nestpass/nestpass.module';
     ExpertLeaveRequestModule,
     ExpertEarningsModule,
     AppVersionModule,
-    NestPassModule
+    NestPassModule,
+    GetAllPassUsageModule,
   ],
   providers: [
     {
