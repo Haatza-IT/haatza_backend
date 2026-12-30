@@ -1,8 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { changeBookingStatus } from '../../common/utils/booking-status';
 import { ExpertLocationService } from '../expert-location/expert-location.service';
+import { distanceMeters } from '../expert-location/location.utils';
 import { NotificationsService } from '../notifications/notifications.service';
+import { ArrivedDto } from './arrived.dto';
+
+const MAX_ARRIVAL_DISTANCE_M = 100;
 
 @Injectable()
 export class ArrivedService {
@@ -14,7 +18,9 @@ export class ArrivedService {
         private readonly notifications: NotificationsService,
     ) { }
 
-    async arrived(bookingId: string, expertId: string, updatedBy: string) {
+    async arrived(bookingId: string, expertId: string, updatedBy: string, expertLocation: ArrivedDto) {
+        await this.checkDistance(bookingId, expertId, expertLocation);
+
         const changed = await changeBookingStatus(
             this.prisma, bookingId, expertId,
             'on the way', 'arrived', { arrived_at: new Date() },
@@ -30,6 +36,38 @@ export class ArrivedService {
         }
 
         return { bookingId, status: 'ARRIVED' };
+    }
+
+    // Checks distance only for this expert's "on the way" booking.
+    // All other cases are handled by changeBookingStatus, same as before.
+    private async checkDistance(bookingId: string, expertId: string, expertLocation: ArrivedDto): Promise<void> {
+        const booking = await this.prisma.nest_bookings.findUnique({
+            where: { booking_id: bookingId },
+            select: { expert_id: true, status_label: true, latitude: true, longitude: true },
+        });
+        if (
+            !booking ||
+            booking.expert_id !== expertId ||
+            booking.status_label?.trim().toLowerCase() !== 'on the way'
+        ) {
+            return;
+        }
+
+        const lat = Number(booking.latitude ?? 0);
+        const lng = Number(booking.longitude ?? 0);
+        if (lat === 0 || lng === 0) {
+            throw new ConflictException('Customer location is not available.');
+        }
+
+        const distance = distanceMeters(
+            { lat: expertLocation.lat, lng: expertLocation.lng },
+            { lat, lng },
+        );
+        if (distance > MAX_ARRIVAL_DISTANCE_M) {
+            throw new ConflictException(
+                `You have not reached the location. You are ${Math.ceil(distance)} m away. Move within 100 m and try again.`,
+            );
+        }
     }
 
     private async notifyCustomerArrived(bookingId: string, expertId: string): Promise<void> {

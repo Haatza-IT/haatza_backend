@@ -16,9 +16,9 @@ export class ArrivedController {
     @HttpCode(200)
     arrived(
         @Param('id', bookingIdPipe) bookingId: string,
-        @Body(new ValidationPipe({ errorHttpStatusCode: 422 })) _dto: ArrivedDto,
+        @Body(new ValidationPipe({ errorHttpStatusCode: 422 })) dto: ArrivedDto,
         @Req() req: AuthenticatedExpertRequest,
     ) {
-        return this.service.arrived(bookingId, req.expert!.expertId, req.expert!.userId);
+        return this.service.arrived(bookingId, req.expert!.expertId, req.expert!.userId, dto);
     }
 }

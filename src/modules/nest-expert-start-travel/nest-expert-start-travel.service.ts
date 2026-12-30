@@ -14,6 +14,11 @@ import type { AuthenticatedExpert, StartTravelResponse } from './nest-expert-sta
 const ON_THE_WAY = 'on the way';
 const ALLOWED_FROM = ['assigned', 'reschedule', 'rescheduled'];
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+// Calendar date in India time, as YYYY-MM-DD
+const toIstDate = (value: Date): string =>
+    new Date(value.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
 
 @Injectable()
 export class NestExpertStartTravelService {
@@ -41,7 +46,14 @@ export class NestExpertStartTravelService {
 
             const booking = await tx.nest_bookings.findUnique({
                 where: { booking_id: bookingId },
-                select: { expert_id: true, user_id: true, status_label: true, started_time: true },
+                select: {
+                    expert_id: true,
+                    user_id: true,
+                    status_label: true,
+                    started_time: true,
+                    booking_date: true,
+                    requested_at: true,
+                },
             });
 
             if (!booking) throw new NotFoundException('Booking not found');
@@ -64,11 +76,44 @@ export class NestExpertStartTravelService {
                 throw new ConflictException('Travel cannot be started for this booking');
             }
 
+            // NEW: travel can start only on the booking date (India time)
+            const today = toIstDate(new Date());
+            const bookingDay = booking.booking_date
+                ? booking.booking_date.toISOString().slice(0, 10)
+                : booking.requested_at
+                    ? toIstDate(booking.requested_at)
+                    : null;
+            if (bookingDay !== today) {
+                throw new ConflictException('You can start travel only on the booking date.');
+            }
+
+            // NEW: expert must be checked in today and not checked out
+            const attendance = await tx.$queryRaw<unknown[]>`
+                SELECT 1
+                FROM public.expert_attendance
+                WHERE expert_id = ${expert.expertId}
+                  AND attendance_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date
+                  AND check_in_time IS NOT NULL
+                  AND check_out_time IS NULL
+                LIMIT 1
+            `;
+            if (attendance.length === 0) {
+                throw new ConflictException('Please check in before you start travel.');
+            }
+
+            // NEW: only today's trips block a new one
+            const todayStart = new Date(`${today}T00:00:00+05:30`);
+            const tomorrowStart = new Date(todayStart.getTime() + 24 * 60 * 60 * 1000);
+
             const otherTrip = await tx.nest_bookings.findFirst({
                 where: {
                     expert_id: expert.expertId,
                     booking_id: { not: bookingId },
                     status_label: { equals: ON_THE_WAY, mode: 'insensitive' },
+                    OR: [
+                        { booking_date: new Date(`${today}T00:00:00Z`) },
+                        { booking_date: null, requested_at: { gte: todayStart, lt: tomorrowStart } },
+                    ],
                 },
                 select: { booking_id: true },
             });

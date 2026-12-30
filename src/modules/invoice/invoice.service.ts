@@ -91,8 +91,20 @@ export class InvoiceService {
         WHERE booking_id = ${bookingId}::uuid AND pdf_version = ${job.pdf_version}`;
 
             if (!email) throw new Error('No email address for this customer');
-            await this.mail.send(email, invoiceId, bookingId, url, pdf, job.pdf_version > 1);
-            this.logger.log(`Invoice ${invoiceId} sent, total ${totals(invoice).grand}`);
+            const total = totals(invoice).grand;
+            await this.mail.send({
+                to: email,
+                customerName: invoice.customerName,
+                invoiceId,
+                invoiceDate: invoice.date,
+                serviceName: 'Househelp service',
+                bookingId,
+                total,
+                url,
+                pdf,
+                updated: job.pdf_version > 1,
+            });
+            this.logger.log(`Invoice ${invoiceId} sent, total ${total}`);
 
             // If an extension arrived meanwhile, the version differs and the job runs again.
             await this.prisma.$executeRaw`
