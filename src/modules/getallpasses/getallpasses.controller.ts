@@ -4,29 +4,35 @@ import {
     Controller,
     Get,
     Patch,
+    Post,
     Query,
 } from '@nestjs/common';
 import { z } from 'zod';
 import {
+    createNestPassSchema,
     listNestPassSchema,
     passIdSchema,
     updateNestPassSchema,
-} from './nestpass.schema';
-import { NestPassService } from './nestpass.service';
+} from './getallpasses.schema';
+import { GetAllPassesService } from './getallpasses.service';
 
-function validate<T extends z.ZodTypeAny>(schema: T, value: unknown): z.infer<T> {
+function validate<T extends z.ZodTypeAny>(
+    schema: T,
+    value: unknown,
+    label = 'value',
+): z.infer<T> {
     const result = schema.safeParse(value);
     if (!result.success) {
         throw new BadRequestException(
-            result.error.issues.map((i) => `${i.path.join('.') || 'value'}: ${i.message}`),
+            result.error.issues.map((i) => `${i.path.join('.') || label}: ${i.message}`),
         );
     }
     return result.data;
 }
 
 @Controller()
-export class NestPassController {
-    constructor(private readonly service: NestPassService) { }
+export class GetAllPassesController {
+    constructor(private readonly service: GetAllPassesService) { }
 
     @Get('getnestpass')
     findAll(@Query() query: unknown) {
@@ -47,5 +53,10 @@ export class NestPassController {
             validate(passIdSchema, passId),
             validate(updateNestPassSchema, body),
         );
+    }
+
+    @Post('createnestpass')
+    create(@Body() body: unknown) {
+        return this.service.create(validate(createNestPassSchema, body, 'body'));
     }
 }

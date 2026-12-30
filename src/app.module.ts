@@ -75,11 +75,9 @@ import { ExpertBreakModule } from './modules/expert-break/expert-break.module';
 import { ExpertLeaveRequestModule } from './modules/expertleave-request/expertleave-request.module';
 import { ExpertEarningsModule } from './modules/expert-earnings/expert-earnings.module';
 import { AppVersionModule } from './modules/app-version/app-version.module';
-import { NestPassModule } from './modules/nestpass/nestpass.module';
 import { GetAllPassUsageModule } from './modules/getallpassusage/getallpassusage.module';
 import { UploadMediaModule } from './modules/uploadmedia/uploadmedia.module';
-import { CreateNestPassModule } from './modules/createnestpass/createnestpass.module';
-
+import { GetAllPassesModule } from './modules/getallpasses/getallpasses.module';
 
 @Module({
   imports: [
@@ -166,10 +164,9 @@ import { CreateNestPassModule } from './modules/createnestpass/createnestpass.mo
     ExpertLeaveRequestModule,
     ExpertEarningsModule,
     AppVersionModule,
-    NestPassModule,
     GetAllPassUsageModule,
     UploadMediaModule,
-    CreateNestPassModule,
+    GetAllPassesModule
   ],
   providers: [
     {
