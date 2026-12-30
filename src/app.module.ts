@@ -77,6 +77,9 @@ import { ExpertEarningsModule } from './modules/expert-earnings/expert-earnings.
 import { AppVersionModule } from './modules/app-version/app-version.module';
 import { NestPassModule } from './modules/nestpass/nestpass.module';
 import { GetAllPassUsageModule } from './modules/getallpassusage/getallpassusage.module';
+import { UploadMediaModule } from './modules/uploadmedia/uploadmedia.module';
+import { CreateNestPassModule } from './modules/createnestpass/createnestpass.module';
+
 
 @Module({
   imports: [
@@ -165,6 +168,8 @@ import { GetAllPassUsageModule } from './modules/getallpassusage/getallpassusage
     AppVersionModule,
     NestPassModule,
     GetAllPassUsageModule,
+    UploadMediaModule,
+    CreateNestPassModule,
   ],
   providers: [
     {
