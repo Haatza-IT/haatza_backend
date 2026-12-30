@@ -4,7 +4,7 @@ import {
 import { PrismaService } from '../../database/prisma.service';
 import { EndBreakDto, StartBreakDto } from './expert-break.dto';
 
-const MAX_DISTANCE_METERS = 500;
+const MAX_DISTANCE_METERS = 300;
 
 @Injectable()
 export class ExpertBreakService {
@@ -16,7 +16,7 @@ export class ExpertBreakService {
         if (attendance.break_start_time) {
             throw new ConflictException('Break already started for this attendance');
         }
-        const distance = await this.checkDistance(dto.area_name, dto.latitude, dto.longitude);
+        const distance = await this.checkDistance(dto.expert_id, dto.latitude, dto.longitude);
         const breakStart = new Date(dto.break_start_time);
 
         // Conditions in the WHERE clause stop two parallel requests both succeeding
@@ -62,7 +62,7 @@ export class ExpertBreakService {
         if (breakEnd <= attendance.break_start_time) {
             throw new BadRequestException('break_end_time must be after break_start_time');
         }
-        const distance = await this.checkDistance(dto.area_name, dto.latitude, dto.longitude);
+        const distance = await this.checkDistance(dto.expert_id, dto.latitude, dto.longitude);
 
         const { count } = await this.prisma.expert_attendance.updateMany({
             where: {
@@ -112,10 +112,28 @@ export class ExpertBreakService {
         return attendance;
     }
 
-    private async checkDistance(areaName: string, lat: number, lng: number) {
+    // The area comes from User Master, never from the app
+    private async getPrimaryAreaName(expertId: string) {
+        const user = await this.prisma.userMaster.findFirst({
+            where: { expertId, isNestExpert: true, status: true },
+            select: { nestPrimaryLocation: true },
+        });
+        const areas = (user?.nestPrimaryLocation ?? [])
+            .map((name) => name.trim())
+            .filter(Boolean);
+        if (areas.length !== 1) {
+            throw new BadRequestException(
+                'Exactly one primary location must be assigned to this expert',
+            );
+        }
+        return areas[0];
+    }
+
+    private async checkDistance(expertId: string, lat: number, lng: number) {
+        const areaName = await this.getPrimaryAreaName(expertId);
         const area = await this.prisma.areaMaster.findFirst({
             where: {
-                areaName: { equals: areaName.trim(), mode: 'insensitive' },
+                areaName: { equals: areaName, mode: 'insensitive' },
                 status: true,
             },
             select: { latitude: true, longitude: true },
@@ -132,7 +150,7 @@ export class ExpertBreakService {
         );
         if (distance > MAX_DISTANCE_METERS) {
             throw new BadRequestException(
-                `You are ${distance} m from the area. You must be within ${MAX_DISTANCE_METERS} m.`,
+                `You are ${distance} m from your assigned area (${areaName}). You must be within ${MAX_DISTANCE_METERS} m to start or end a break.`,
             );
         }
         return distance;
