@@ -78,7 +78,7 @@ import { AppVersionModule } from './modules/app-version/app-version.module';
 import { GetAllPassUsageModule } from './modules/getallpassusage/getallpassusage.module';
 import { UploadMediaModule } from './modules/uploadmedia/uploadmedia.module';
 import { GetAllPassesModule } from './modules/getallpasses/getallpasses.module';
-
+import { CheckinCheckoutSelfieModule } from './modules/checkin-checkout-selfie/checkin-checkout-selfie.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
@@ -166,7 +166,8 @@ import { GetAllPassesModule } from './modules/getallpasses/getallpasses.module';
     AppVersionModule,
     GetAllPassUsageModule,
     UploadMediaModule,
-    GetAllPassesModule
+    GetAllPassesModule,
+    CheckinCheckoutSelfieModule,
   ],
   providers: [
     {

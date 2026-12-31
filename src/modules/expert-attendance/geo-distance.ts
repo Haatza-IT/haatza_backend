@@ -1,4 +1,4 @@
-export const MAX_DISTANCE_METRES = 200;
+export const MAX_DISTANCE_METRES = 10;
 
 /** Haversine distance between two coordinates, in metres */
 export function distanceInMetres(lat1: number, lon1: number, lat2: number, lon2: number): number {

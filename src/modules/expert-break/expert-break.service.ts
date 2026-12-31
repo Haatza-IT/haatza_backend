@@ -4,7 +4,7 @@ import {
 import { PrismaService } from '../../database/prisma.service';
 import { EndBreakDto, StartBreakDto } from './expert-break.dto';
 
-const MAX_DISTANCE_METERS = 300;
+const MAX_DISTANCE_METERS = 15;
 
 @Injectable()
 export class ExpertBreakService {
