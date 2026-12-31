@@ -40,6 +40,14 @@ interface AttendanceRow {
     check_out_time: Date | null;
 }
 
+interface ProfileRow {
+    is_nest_expert: boolean;
+    primary_location: string[] | null;
+    rating: number;
+    total_jobs: number;
+    shift_hours: number | null;
+}
+
 @Injectable()
 export class ExpertDashboardService {
     constructor(@Inject(PrismaService) private readonly prisma: PrismaService) { }
@@ -64,18 +72,23 @@ export class ExpertDashboardService {
                 total_jobs: profile.total_jobs,
                 wallet_balance: walletBalance,
                 ...bonuses,
-                today_attendance: todayAttendance,
+                today_attendance: {
+                    ...todayAttendance,
+                    // From user_masters; omitted when not configured
+                    ...(profile.shift_hours !== null && { shift_hours: profile.shift_hours }),
+                },
                 upcoming_bookings: upcomingBookings,
             },
         };
     }
 
     private async getExpertProfile(expertId: string) {
-        const rows = await this.prisma.$queryRaw<{ is_nest_expert: boolean; primary_location: string[] | null; rating: number; total_jobs: number }[]>`
+        const rows = await this.prisma.$queryRaw<ProfileRow[]>`
             SELECT "isNestExpert" AS is_nest_expert,
                    nest_primary_location AS primary_location,
                    average_rating::float8 AS rating,
-                   total_jobs
+                   total_jobs,
+                   shift_hours
             FROM user_masters
             WHERE expert_id = ${expertId}
             LIMIT 1`;
@@ -85,6 +98,7 @@ export class ExpertDashboardService {
             primary_location: rows[0]?.primary_location ?? [],
             rating: rows[0]?.rating ?? 0,
             total_jobs: rows[0]?.total_jobs ?? 0,
+            shift_hours: rows[0]?.shift_hours ?? null,
         };
     }
 
